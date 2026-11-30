@@ -75,7 +75,7 @@ node tools/gen_derived.js
 
 ## Публикация
 
-Сайт размещён на Netlify. Чтобы он обновлялся сам после каждого изменения в репозитории: Netlify → сайт → **Site configuration** → **Build & deploy** → **Link repository** → выбрать этот репозиторий. В настройках сборки поле **Build command** оставьте пустым, в **Publish directory** укажите `site`.
+Сайт размещён на Netlify. Чтобы он обновлялся сам после каждого изменения в репозитории: Netlify → сайт → **Site configuration** → **Build & deploy** → **Link repository** → выбрать этот репозиторий. Папку для публикации задаёт файл `netlify.toml` (`publish = "site"`), поэтому поле **Publish directory** в настройках можно не заполнять, а **Build command** оставьте пустым: готовый сайт уже лежит в `site/`, после изменений в `src/` его пересобирают командой `python3 tools/build.py`.
 
 ## Как создавался проект
 

@@ -1,0 +1,4 @@
+# Netlify публикует готовый сайт из папки site/ (её собирает tools/build.py).
+# Этот файл важнее поля Publish directory в настройках Netlify.
+[build]
+  publish = "site"
