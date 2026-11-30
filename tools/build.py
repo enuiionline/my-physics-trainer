@@ -60,29 +60,25 @@ with tempfile.TemporaryDirectory() as tmp:
 head_site = re.sub(r'<style>[\s\S]*?</style>', lambda m: re.sub(r'/\*[\s\S]*?\*/\n?', '', m.group(0)), head_src)
 cut = head_site.index('<div class="deco"')
 head_part = head_site[:cut].replace('<meta name="claude:viewport-fit-sides" content="cover">\n', '')
+title = head_part[:head_part.index('</title>') + len('</title>')]
+head_part = head_part[len(title):]
 body_part = head_site[cut:]
 
 desc = (f"Тренажёр и справочник по {n_formulas} формулам ЕГЭ по физике: сборка формул и выражение величин, "
         "сопоставление, выбор разделов и тем, режимы на время, карточки для заучивания.")
-reset = """<style>
-:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-img{max-width:100%}
-[hidden]{display:none!important}
-</style>
-"""
 html = f"""<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{title}
 <meta name="description" content="{desc}">
 <meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Тренажёр формул ЕГЭ по физике">
 <meta property="og:description" content="{desc}">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-{reset}{head_part.strip()}
+{head_part.strip()}
 </head>
 <body>
 <noscript><p style="padding:24px;font-family:system-ui,sans-serif">Для работы тренажёра включите JavaScript в браузере.</p></noscript>
