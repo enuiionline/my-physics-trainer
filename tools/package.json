@@ -1,0 +1,8 @@
+{
+  "name": "my-physics-trainer-tools",
+  "private": true,
+  "description": "Инструменты сборки тренажёра формул: удаление комментариев при сборке сайта",
+  "dependencies": {
+    "acorn": "8.12.1"
+  }
+}
