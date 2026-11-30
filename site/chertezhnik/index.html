@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Чертёжник · Тренажёр формул</title>
+<meta name="description" content="Чертёжник: рисует задачу ЕГЭ по физике с векторами и проекциями и проверяет ответ, не показывая решения. Часть «Тренажёра формул».">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@500;700&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400;1,500&family=JetBrains+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="chertezhnik.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<header class="band ch-top">
+  <div class="wrap">
+    <a class="brand" href="../index.html" aria-label="Тренажёр формул — на главную">
+      <span class="brand-mark">ƒ</span>
+      <span><b>Тренажёр формул</b><small>ЕГЭ по физике · кодификатор 2027</small></span>
+    </a>
+    <nav class="topnav" aria-label="Разделы">
+      <a href="../index.html">Формулы</a>
+      <a href="../index.html#ref">Справочник</a>
+      <a href="./" aria-current="page">Чертёжник</a>
+    </nav>
+  </div>
+</header>
+
+<section class="band ch-hero">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow">Чертёжник · 12 типов задач</span>
+      <h1>Нарисуй задачу — реши сам</h1>
+      <p>Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ. Само решение он не покажет — это ваша часть.</p>
+      <div class="ch-pills"><span><i></i>Работает прямо в браузере</span><span><i></i>Без регистрации и без лимитов</span><span><i></i>Учится на ваших исправлениях</span></div>
+    </div>
+    <div class="pens" aria-label="Цвета на чертеже">
+      <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="15" y2="5" stroke="#d1263b" stroke-width="2.4"/><path d="M21 5L14 1.5V8.5Z" fill="#d1263b"/></svg>силы</span>
+      <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="15" y2="5" stroke="#1f5bd8" stroke-width="2.4"/><path d="M21 5L14 1.5V8.5Z" fill="#1f5bd8"/></svg>скорости</span>
+      <span><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="15" y2="5" stroke="#0e7f57" stroke-width="2.4"/><path d="M21 5L14 1.5V8.5Z" fill="#0e7f57"/></svg>ускорения</span>
+    </div>
+  </div>
+</section>
+
+<main class="band">
+  <div class="wrap app">
+    <section class="stage card" aria-label="Рисунок">
+      <div class="stage-h"><h2 id="scTitle">Рисунок</h2><div class="tgs" id="tgs"></div></div>
+      <div class="fig paper" id="fig"><svg id="svg" role="img" aria-label="Рисунок к задаче"></svg></div>
+      <div class="player" id="player">
+        <button class="play" id="playBtn" type="button" aria-label="Запустить"></button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Время">
+        <span class="time" id="time">0,0 с</span>
+        <div class="seg" id="speed" role="group" aria-label="Скорость анимации">
+          <button type="button" data-s="0.25" aria-pressed="false">×¼</button><button type="button" data-s="0.5" aria-pressed="false">×½</button><button type="button" data-s="1" aria-pressed="true">×1</button>
+        </div>
+      </div>
+      <ul class="notes" id="notes"></ul>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <label class="cap" for="prob">Условие задачи</label>
+        <textarea id="prob" placeholder="Вставьте условие задачи"></textarea>
+        <div class="row"><button class="btn" id="drawBtn" type="button">Нарисовать</button></div>
+        <div class="status" id="status" role="status"></div>
+        <div class="recog" id="recog" hidden>
+          <div id="recogMain"></div>
+          <div class="warn" id="recogMiss"></div>
+          <details id="recogFix"><summary>Не тот тип задачи? Выберите верный — я запомню</summary><div class="chips" id="typeChips"></div></details>
+        </div>
+        <div class="chips-h">Примеры — по одному на каждый тип, который я знаю</div>
+        <div class="chips" id="examples"></div>
+        <div id="recentWrap" hidden><div class="chips-h">Недавние</div><div class="chips" id="recent"></div></div>
+      </section>
+
+      <section class="card" aria-labelledby="gh">
+        <h3 id="gh">Дано</h3>
+        <div id="given"></div>
+      </section>
+
+      <section class="card" aria-labelledby="ch">
+        <h3 id="ch">Проверить ответ</h3>
+        <form id="checkForm">
+          <label class="cap" for="ans" style="font-weight:400;color:var(--mute);font-size:14px">Число с единицами, как в бланке ЕГЭ</label>
+          <div class="row" style="margin-top:0"><input type="text" id="ans" placeholder="например, 3,2 м/с²" autocomplete="off"><button class="btn" id="checkBtn">Проверить</button></div>
+        </form>
+        <div id="verdict" class="verdict" hidden aria-live="polite"></div>
+        <ul class="att" id="att"></ul>
+        <details id="keyBox">
+          <summary>Есть ответ из сборника?</summary>
+          <div class="row"><input type="text" id="keyText" placeholder="например, 3,3 м/с²" autocomplete="off"><button class="btn ghost" id="keyBtn" type="button">Запомнить</button></div>
+        </details>
+      </section>
+
+      <section class="card fcard" id="fcard" hidden aria-labelledby="fh">
+        <h3 id="fh">Формулы к этой задаче</h3>
+        <p class="hint" id="fhint">Нажмите на формулу, чтобы открыть её в справочнике тренажёра.</p>
+        <ul class="flist" id="flist"></ul>
+        <a class="btn primary-soft" id="ftrain" href="../index.html">Потренировать эти формулы →</a>
+      </section>
+    </aside>
+
+    <section class="vecs card" aria-labelledby="vh">
+      <div class="vt-h"><h3 id="vh" style="margin:0">Векторы на рисунке</h3><button class="tg" id="projBtn" type="button" aria-pressed="false" style="--c:var(--btn)"><i></i>Показать проекции</button></div>
+      <div class="scroll"><table class="vt"><thead><tr><th>Вектор</th><th>Что это</th><th id="thx">Проекция на x</th><th id="thy">Проекция на y</th></tr></thead><tbody id="vbody"></tbody></table></div>
+      <p class="axd" id="axd"></p>
+    </section>
+  </div>
+</main>
+
+<section class="band mem" aria-labelledby="mh">
+  <div class="wrap">
+    <div class="mem-h"><h2 id="mh">Чему научился Чертёжник</h2><p id="memWhere">Память хранится в этом браузере.</p></div>
+    <p class="stats" id="stats"></p>
+    <div class="mem-g">
+      <div class="card">
+        <h3>Выученные примеры</h3>
+        <p class="hint">Когда вы поправляете тип задачи, Чертёжник запоминает пример и дальше сам узнаёт похожие условия.</p>
+        <ul class="ml" id="exList"></ul>
+        <form id="teachForm">
+          <textarea id="teachText" placeholder="Вставьте условие задачи, которую я распознал неверно" style="min-height:96px"></textarea>
+          <div class="row"><select id="teachType" aria-label="Тип задачи"></select><button class="btn ghost">Научить</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Ответы из сборника</h3>
+        <p class="hint">Если вы сохранили ответ из ключа, проверка сравнивает с ним, а не со своим расчётом.</p>
+        <ul class="ml" id="keyList"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="links.js"></script>
+<script src="chertezhnik-engine.js"></script>
+<script src="chertezhnik.js"></script>
+</body>
+</html>

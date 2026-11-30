@@ -72,6 +72,7 @@ h3{font-size:17px;font-weight:600}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:11px;border:1px solid var(--line-2);
   background:var(--panel);padding:11px 18px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s;min-height:44px}
 .btn:hover{border-color:var(--blue);color:var(--blue-ink)}
+a.btn{text-decoration:none}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px rgba(31,91,216,.25)}
@@ -524,6 +525,26 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .count-ctrl.locked .presets button{cursor:not-allowed}
 @media (max-width: 760px){ .tsel{grid-template-columns:minmax(0,1fr)} }
 .altnote{font-size:14px;color:var(--ink-2)}
+
+/* ---------- навигация и Чертёжник ---------- */
+.topnav{display:flex;gap:4px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+.topnav a{display:inline-flex;align-items:center;min-height:36px;padding:0 13px;border-radius:9px;text-decoration:none;color:var(--ink-2);font-size:14px;font-weight:500}
+.topnav a:hover{color:var(--blue-ink);background:var(--panel-2)}
+.topnav a[aria-current=page]{background:var(--blue-soft);color:var(--blue-ink);font-weight:600}
+#topRight:empty{display:none}
+.chpromo{margin-top:16px;padding:22px;display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;align-items:center}
+.chp-ill{border:1px solid var(--line);border-radius:12px;overflow:hidden;background-color:#fff;
+  background-image:linear-gradient(#dfe9f5 1px,transparent 1px),linear-gradient(90deg,#dfe9f5 1px,transparent 1px);background-size:16px 16px}
+.chp-ill svg{display:block;width:100%;height:auto}
+.chp-txt{display:flex;flex-direction:column;gap:10px;min-width:0}
+.chp-txt p{margin:0;max-width:62ch}
+.chp-pens{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2)}
+.chp-pens span{display:inline-flex;align-items:center;gap:6px}
+.chp-pens i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.rc-ch{align-self:flex-start;font-size:13.5px;font-weight:500;color:var(--blue-ink);text-decoration:none;border-bottom:1px dashed var(--blue-mid)}
+.rc-ch:hover{border-bottom-style:solid}
+.rcard.flash{border-color:var(--blue);box-shadow:0 0 0 4px rgba(31,91,216,.18);transition:box-shadow .3s,border-color .3s}
+@media (max-width: 760px){ .chpromo{grid-template-columns:minmax(0,1fr)} .chp-ill{max-width:320px} }
 </style>
 <div class="deco" id="deco" aria-hidden="true"></div>
 <div class="wrap">
@@ -532,6 +553,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
       <span class="brand-mark">ƒ</span>
       <span><b>Тренажёр формул</b><small>ЕГЭ по физике · кодификатор 2027</small></span>
     </a>
+    <nav class="topnav" id="topNav" aria-label="Разделы">
+      <a href="#" data-act="navHome" aria-current="page">Формулы</a>
+      <a href="#ref" data-act="goRef">Справочник</a>
+      <a href="chertezhnik/index.html">Чертёжник</a>
+    </nav>
     <div id="topRight"></div>
   </header>
   <main id="app"></main>

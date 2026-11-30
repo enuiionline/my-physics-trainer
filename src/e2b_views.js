@@ -85,6 +85,32 @@ function viewHistory(){
     </table></div>
   </section>`;
 }
+function viewChPromo(){
+  /* иллюстрация: брусок на наклонной плоскости, цветами Чертёжника: силы — красные, скорость — синяя, ускорение — зелёное */
+  const ill = `<svg viewBox="0 0 260 160" role="img" aria-label="Чертёж: брусок на наклонной плоскости с силами, скоростью и ускорением">
+    <defs>${[["r", "#d1263b"], ["b", "#1f5bd8"], ["g", "#0e7f57"]].map(([k, c]) => `<marker id="ah-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${c}"/></marker>`).join("")}</defs>
+    <line x1="14" y1="138" x2="246" y2="138" stroke="#0f1d33" stroke-width="2"/>
+    <path d="M24 138L232 138L232 42Z" fill="#e9f0fd" stroke="#0f1d33" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M58 138A34 34 0 0 0 56 124" fill="none" stroke="#0f1d33" stroke-width="1.3"/><text x="64" y="132" font-family="STIX Two Text,serif" font-style="italic" font-size="14" fill="#0f1d33">α</text>
+    <g transform="translate(140 80) rotate(-24.8)"><rect x="-19" y="-24" width="38" height="24" rx="2" fill="#e9f0fd" stroke="#0f1d33" stroke-width="1.8"/></g>
+    <line x1="135" y1="70" x2="135" y2="116" stroke="#d1263b" stroke-width="2.4" marker-end="url(#ah-r)"/>
+    <line x1="135" y1="70" x2="120" y2="38" stroke="#d1263b" stroke-width="2.4" marker-end="url(#ah-r)"/>
+    <line x1="145" y1="66" x2="178" y2="51" stroke="#d1263b" stroke-width="2.4" marker-end="url(#ah-r)"/>
+    <line x1="120" y1="58" x2="88" y2="73" stroke="#0e7f57" stroke-width="2.4" marker-end="url(#ah-g)"/>
+    <line x1="112" y1="44" x2="72" y2="62" stroke="#1f5bd8" stroke-width="2.4" marker-end="url(#ah-b)"/>
+    <g font-family="STIX Two Text,serif" font-style="italic" font-size="14"><text x="140" y="120" fill="#d1263b">mg</text><text x="104" y="36" fill="#d1263b">N</text><text x="181" y="48" fill="#d1263b">F<tspan dy="4" font-size="10" font-style="normal">тр</tspan></text><text x="82" y="88" fill="#0e7f57">a</text><text x="62" y="58" fill="#1f5bd8">υ</text></g>
+  </svg>`;
+  return `<section class="card chpromo" aria-label="Чертёжник">
+    <div class="chp-ill">${ill}</div>
+    <div class="chp-txt">
+      <span class="eyebrow">Новое · Чертёжник</span>
+      <h2>Нарисует задачу и проверит ответ</h2>
+      <p class="muted">Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ — не показывая решения. ${CH_TYPES.length} типов задач: броски, наклонная плоскость, блоки, удары, маятники, магнитное поле, цепи, линзы. Рядом — формулы к задаче из этого тренажёра.</p>
+      <div class="chp-pens"><span><i style="background:#d1263b"></i>силы</span><span><i style="background:#1f5bd8"></i>скорости</span><span><i style="background:#0e7f57"></i>ускорения</span></div>
+      <div class="hero-cta"><a class="btn primary" href="chertezhnik/index.html">Открыть Чертёжник →</a></div>
+    </div>
+  </section>`;
+}
 function viewStart(){
   const single = !!singleTopic();
   const sample = ["Закон Ома для участка цепи", "Уравнение Менделеева — Клапейрона", "Период математического маятника", "Уравнение Эйнштейна для фотоэффекта"]
@@ -153,6 +179,7 @@ function viewStart(){
       <button class="btn primary lg" data-act="start" id="startBtn">Начать тест →</button>
     </div>
   </section>
+  ${viewChPromo()}
   ${viewHistory()}
   ${viewRef()}`;
 }

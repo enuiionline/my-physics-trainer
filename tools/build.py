@@ -23,7 +23,7 @@ TOOLS = os.path.join(ROOT, 'tools')
 SITE = os.path.join(ROOT, 'site')
 
 # порядок важен: данные, затем ядро, затем экраны; e3b_events.js запускает страницу и идёт последним
-JS = ['d1_mech.js', 'd2_mol_el.js', 'd3_mag_q.js', 'd5_extra.js', 'd4_derived.js',
+JS = ['d1_mech.js', 'd2_mol_el.js', 'd3_mag_q.js', 'd5_extra.js', 'd4_derived.js', 'd6_links.js',
       'e1_core.js', 'e2a_state.js', 'e2b_views.js', 'e2c_task.js', 'e3a_results.js', 'e4_ref.js', 'e3b_events.js']
 
 
@@ -46,7 +46,7 @@ if '--artifact' in sys.argv:
 # --- сайт: без служебного кода просмотрщика и без комментариев ---
 boot_start = js.index('/* запуск (с сохранением состояния')
 boot_end = js.index('\n', js.index('window.claude?.hot?.ready')) + 1
-js_site = js[:boot_start] + 'ensureRef();\nrender();\n' + js[boot_end:]
+js_site = js[:boot_start] + 'ensureRef();\nrender();\nhandleHash();\n' + js[boot_end:]
 assert 'window.claude' not in js_site
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -97,3 +97,36 @@ os.makedirs(SITE, exist_ok=True)
 with open(os.path.join(SITE, 'index.html'), 'w', encoding='utf-8') as f:
     f.write(html)
 print(f'site/index.html: {n_formulas} формул, {len(html.encode())} байт')
+
+# --- Чертёжник: отдельная страница site/chertezhnik/ ---
+CH_SRC = os.path.join(SRC, 'chertezhnik')
+CH_OUT = os.path.join(SITE, 'chertezhnik')
+os.makedirs(CH_OUT, exist_ok=True)
+for name in ['chertezhnik-engine.js', 'chertezhnik.js']:
+    subprocess.run(['node', os.path.join(TOOLS, 'strip.js'), os.path.join(CH_SRC, name), os.path.join(CH_OUT, name)], check=True)
+for name in ['chertezhnik.css', 'theme.css']:
+    with open(os.path.join(CH_SRC, name), encoding='utf-8') as f:
+        css = re.sub(r'/\*[\s\S]*?\*/\n?', '', f.read())
+    with open(os.path.join(CH_OUT, name), 'w', encoding='utf-8') as f:
+        f.write(css)
+with open(os.path.join(CH_SRC, 'index.html'), encoding='utf-8') as f:
+    page = f.read()
+with open(os.path.join(CH_OUT, 'index.html'), 'w', encoding='utf-8') as f:
+    f.write(page)
+subprocess.run(['node', os.path.join(TOOLS, 'ch_links.js'), os.path.join(CH_OUT, 'links.js')], check=True)
+print('site/chertezhnik/: готово')
+
+# версия для артефакта получает ту же страницу Чертёжника рядом с собой
+if '--artifact' in sys.argv:
+    import shutil
+    target_dir = os.path.join(os.path.dirname(os.path.abspath(target)), 'chertezhnik')
+    shutil.rmtree(target_dir, ignore_errors=True)
+    shutil.copytree(CH_OUT, target_dir)
+    # в артефакте главная страница открывается по адресу папки, поэтому ссылки назад ведут на «../»
+    for name in ['index.html', 'chertezhnik.js']:
+        path = os.path.join(target_dir, name)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace('../index.html', '../'))
+    print('artifact files:', target_dir)

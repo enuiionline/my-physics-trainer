@@ -8,8 +8,10 @@ function render(){
   const tr = document.getElementById("topRight");
   tr.innerHTML = S.screen === "task"
     ? `<button class="btn ghost" data-act="exit">${S.confirmExit ? "Точно завершить? Нажмите ещё раз" : "Завершить тест"}</button>`
-    : S.screen === "result" ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost" data-act="goRef">Справочник</button><button class="btn ghost" data-act="settings">Настройки</button></span>`
-    : `<button class="btn ghost" data-act="goRef">Справочник</button>`;
+    : S.screen === "result" ? `<button class="btn ghost" data-act="settings">Настройки</button>`
+    : "";
+  const nav = document.getElementById("topNav");
+  if (nav) nav.hidden = S.screen === "task";
   if (S.screen === "start") applyRefFilter();
   Object.keys(keep).forEach(id => { const el = document.getElementById(id); if (el) el.scrollTop = keep[id]; });
 }
@@ -23,6 +25,7 @@ document.addEventListener("click", e => {
   if (act !== "clearHist" && S.confirmClear){ S.confirmClear = false; }
   switch (act){
     case "home": e.preventDefault(); if (S.screen !== "task"){ S.screen = "start"; render(); } return;
+    case "navHome": e.preventDefault(); if (S.screen !== "task"){ S.screen = "start"; render(); window.scrollTo({ top: 0, behavior: "smooth" }); } return;
     case "mode": S.mode = el.dataset.mode; saveSettings(); render(); focusAfter(`#mode-${S.mode}`); return;
     case "preset": if (singleTopic()) return; S.count = +el.dataset.n; saveSettings(); render(); return;
     case "secT": {
@@ -159,5 +162,6 @@ function boot(data){
   if (data && data.S && data.S.screen) S = data.S;
   ensureRef();
   render();
+  handleHash();
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});

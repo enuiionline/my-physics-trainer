@@ -27,6 +27,7 @@ function refCard(f){
       <button class="rc-cover" data-act="reveal" data-id="${f.id}">Вспомните формулу и нажмите, чтобы проверить</button>
     </div>
     <div class="rc-leg">${legendHTML(f)}</div>
+    ${CH_BY_FORMULA[f.id] ? `<a class="rc-ch" href="chertezhnik/index.html#${CH_BY_FORMULA[f.id].type}">Задача с чертежом: ${esc(CH_BY_FORMULA[f.id].name)} →</a>` : ""}
     <details class="rc-more"><summary>Как выразить величины · ${ok.length}</summary>
       <ul class="rc-list rc-der">${ok.map(t => `<li>${M(t)}</li>`).join("")}</ul>
     </details>
@@ -120,7 +121,7 @@ document.addEventListener("click", e => {
   const act = el.dataset.act;
   if (act !== "refReset" && S.confirmRefReset){ S.confirmRefReset = false; const rb = document.getElementById("refResetBtn"); if (rb) rb.textContent = "Сбросить отметки"; }
   switch (act){
-    case "goRef": scrollToRef(); return;
+    case "goRef": e.preventDefault(); scrollToRef(); return;
     case "goSetup": { const s = document.getElementById("setup"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     case "refSec":
       S.ref.sec = el.dataset.sec;
@@ -172,3 +173,34 @@ document.addEventListener("click", e => {
 document.addEventListener("input", e => {
   if (e.target.id === "refSearch"){ S.ref.q = e.target.value; applyRefFilter(); }
 });
+
+/* ===================== Переходы по адресу (из Чертёжника) =====================
+   #ref — справочник, #f74 — формула в справочнике, #train-f13-f17 — тест на сборку из этих формул */
+function clearHash(){ try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+function showRefCard(id){
+  ensureRef();
+  S.ref.q = ""; S.ref.sec = "all"; S.ref.todo = false;
+  S.screen = "start"; render();
+  setTimeout(() => {
+    const card = document.getElementById("rc-" + id); if (!card) return;
+    card.classList.add("reveal", "flash");
+    const more = card.querySelector("details"); if (more) more.open = true;
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => card.classList.remove("flash"), 2600);
+  }, 60);
+}
+function handleHash(){
+  const h = location.hash.slice(1);
+  if (!h || S.screen === "task") return;
+  if (h === "ref"){ scrollToRef(); return; }
+  if (/^f\d+$/.test(h) && byId[h]){ showRefCard(h); return; }
+  if (/^train(-f\d+)+$/.test(h)){
+    const pool = h.split("-").slice(1).map(id => byId[id]).filter(Boolean);
+    if (!pool.length) return;
+    clearHash();
+    const keep = S.mode, tasks = tasksForPool("build", pool, pool);
+    startTest("build", tasks.length, pool, tasks);
+    S.mode = keep;
+  }
+}
+window.addEventListener("hashchange", handleHash);

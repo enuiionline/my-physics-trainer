@@ -84,6 +84,7 @@ h3{font-size:17px;font-weight:600}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:11px;border:1px solid var(--line-2);
   background:var(--panel);padding:11px 18px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s;min-height:44px}
 .btn:hover{border-color:var(--blue);color:var(--blue-ink)}
+a.btn{text-decoration:none}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px rgba(31,91,216,.25)}
@@ -526,6 +527,25 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .count-ctrl.locked .presets button{cursor:not-allowed}
 @media (max-width: 760px){ .tsel{grid-template-columns:minmax(0,1fr)} }
 .altnote{font-size:14px;color:var(--ink-2)}
+
+.topnav{display:flex;gap:4px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+.topnav a{display:inline-flex;align-items:center;min-height:36px;padding:0 13px;border-radius:9px;text-decoration:none;color:var(--ink-2);font-size:14px;font-weight:500}
+.topnav a:hover{color:var(--blue-ink);background:var(--panel-2)}
+.topnav a[aria-current=page]{background:var(--blue-soft);color:var(--blue-ink);font-weight:600}
+#topRight:empty{display:none}
+.chpromo{margin-top:16px;padding:22px;display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;align-items:center}
+.chp-ill{border:1px solid var(--line);border-radius:12px;overflow:hidden;background-color:#fff;
+  background-image:linear-gradient(#dfe9f5 1px,transparent 1px),linear-gradient(90deg,#dfe9f5 1px,transparent 1px);background-size:16px 16px}
+.chp-ill svg{display:block;width:100%;height:auto}
+.chp-txt{display:flex;flex-direction:column;gap:10px;min-width:0}
+.chp-txt p{margin:0;max-width:62ch}
+.chp-pens{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2)}
+.chp-pens span{display:inline-flex;align-items:center;gap:6px}
+.chp-pens i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.rc-ch{align-self:flex-start;font-size:13.5px;font-weight:500;color:var(--blue-ink);text-decoration:none;border-bottom:1px dashed var(--blue-mid)}
+.rc-ch:hover{border-bottom-style:solid}
+.rcard.flash{border-color:var(--blue);box-shadow:0 0 0 4px rgba(31,91,216,.18);transition:box-shadow .3s,border-color .3s}
+@media (max-width: 760px){ .chpromo{grid-template-columns:minmax(0,1fr)} .chp-ill{max-width:320px} }
 </style>
 </head>
 <body>
@@ -537,6 +557,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
       <span class="brand-mark">ƒ</span>
       <span><b>Тренажёр формул</b><small>ЕГЭ по физике · кодификатор 2027</small></span>
     </a>
+    <nav class="topnav" id="topNav" aria-label="Разделы">
+      <a href="#" data-act="navHome" aria-current="page">Формулы</a>
+      <a href="#ref" data-act="goRef">Справочник</a>
+      <a href="chertezhnik/index.html">Чертёжник</a>
+    </nav>
     <div id="topRight"></div>
   </header>
   <main id="app"></main>
@@ -2989,6 +3014,32 @@ const DERIVED = {
   }
 };
 
+const CH_TYPES = [
+  ["kin", "Бросок и падение", 1, ["Координата x тела, брошенного под углом к горизонту", "Координата y тела, брошенного под углом к горизонту",
+    "Горизонтальная проекция скорости тела, брошенного под углом", "Вертикальная проекция скорости тела, брошенного под углом", "Связь скоростей, ускорения и перемещения"]],
+  ["incline", "Наклонная плоскость", 0, ["Второй закон Ньютона", "Сила трения скольжения", "Скорость при равноускоренном движении",
+    "Перемещение при равноускоренном движении", "Связь скоростей, ускорения и перемещения"]],
+  ["pull", "Тело тянут по горизонтали", 3, ["Второй закон Ньютона", "Сила трения скольжения", "Работа постоянной силы"]],
+  ["table", "Брусок на столе и груз", 4, ["Второй закон Ньютона", "Сила трения скольжения", "Перемещение при равноускоренном движении", "Скорость при равноускоренном движении"]],
+  ["atwood", "Два груза через блок", 5, ["Второй закон Ньютона", "Перемещение при равноускоренном движении", "Скорость при равноускоренном движении"]],
+  ["collision", "Удар и импульс", 6, ["Закон сохранения импульса для двух тел", "Импульс материальной точки", "Кинетическая энергия", "Механическая энергия"]],
+  ["pendulum", "Математический маятник", 7, ["Период математического маятника", "Частота колебаний", "Связь угловой скорости и периода обращения"]],
+  ["spring", "Пружинный маятник", 8, ["Период пружинного маятника", "Циклическая частота пружинного маятника", "Амплитуда скорости при гармонических колебаниях",
+    "Закон сохранения энергии для пружинного маятника", "Частота колебаний"]],
+  ["magnetic", "Частица в магнитном поле", 9, ["Сила Лоренца", "Радиус окружности заряженной частицы в магнитном поле", "Период обращения по окружности",
+    "Центростремительное ускорение через линейную скорость"]],
+  ["coulomb", "Закон Кулона", 10, ["Закон Кулона", "Коэффициент пропорциональности в законе Кулона"]],
+  ["circuit", "Электрическая цепь", 11, ["Закон Ома для полной цепи", "Закон Ома для участка цепи", "Последовательное соединение проводников",
+    "Параллельное соединение проводников", "Напряжение на внешнем участке цепи", "Мощность электрического тока"]],
+  ["lens", "Тонкая линза", 12, ["Формула тонкой линзы", "Увеличение линзы через расстояния", "Увеличение линзы через размеры", "Оптическая сила линзы"]],
+];
+
+const CH_BY_FORMULA = {};
+CH_TYPES.forEach(([typeId, typeName, , names]) => names.forEach(name => {
+  const f = FORMULAS.find(x => x.name === name);
+  if (f && !CH_BY_FORMULA[f.id]) CH_BY_FORMULA[f.id] = { type: typeId, name: typeName };
+}));
+
 const ESC = { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" };
 const esc = s => String(s).replace(/[&<>"]/g, c => ESC[c]);
 const OPS = "=+−<>≤≥≈⇒→⊥·";
@@ -3560,6 +3611,32 @@ function viewHistory(){
     </table></div>
   </section>`;
 }
+function viewChPromo(){
+
+  const ill = `<svg viewBox="0 0 260 160" role="img" aria-label="Чертёж: брусок на наклонной плоскости с силами, скоростью и ускорением">
+    <defs>${[["r", "#d1263b"], ["b", "#1f5bd8"], ["g", "#0e7f57"]].map(([k, c]) => `<marker id="ah-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${c}"/></marker>`).join("")}</defs>
+    <line x1="14" y1="138" x2="246" y2="138" stroke="#0f1d33" stroke-width="2"/>
+    <path d="M24 138L232 138L232 42Z" fill="#e9f0fd" stroke="#0f1d33" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M58 138A34 34 0 0 0 56 124" fill="none" stroke="#0f1d33" stroke-width="1.3"/><text x="64" y="132" font-family="STIX Two Text,serif" font-style="italic" font-size="14" fill="#0f1d33">α</text>
+    <g transform="translate(140 80) rotate(-24.8)"><rect x="-19" y="-24" width="38" height="24" rx="2" fill="#e9f0fd" stroke="#0f1d33" stroke-width="1.8"/></g>
+    <line x1="135" y1="70" x2="135" y2="116" stroke="#d1263b" stroke-width="2.4" marker-end="url(#ah-r)"/>
+    <line x1="135" y1="70" x2="120" y2="38" stroke="#d1263b" stroke-width="2.4" marker-end="url(#ah-r)"/>
+    <line x1="145" y1="66" x2="178" y2="51" stroke="#d1263b" stroke-width="2.4" marker-end="url(#ah-r)"/>
+    <line x1="120" y1="58" x2="88" y2="73" stroke="#0e7f57" stroke-width="2.4" marker-end="url(#ah-g)"/>
+    <line x1="112" y1="44" x2="72" y2="62" stroke="#1f5bd8" stroke-width="2.4" marker-end="url(#ah-b)"/>
+    <g font-family="STIX Two Text,serif" font-style="italic" font-size="14"><text x="140" y="120" fill="#d1263b">mg</text><text x="104" y="36" fill="#d1263b">N</text><text x="181" y="48" fill="#d1263b">F<tspan dy="4" font-size="10" font-style="normal">тр</tspan></text><text x="82" y="88" fill="#0e7f57">a</text><text x="62" y="58" fill="#1f5bd8">υ</text></g>
+  </svg>`;
+  return `<section class="card chpromo" aria-label="Чертёжник">
+    <div class="chp-ill">${ill}</div>
+    <div class="chp-txt">
+      <span class="eyebrow">Новое · Чертёжник</span>
+      <h2>Нарисует задачу и проверит ответ</h2>
+      <p class="muted">Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ — не показывая решения. ${CH_TYPES.length} типов задач: броски, наклонная плоскость, блоки, удары, маятники, магнитное поле, цепи, линзы. Рядом — формулы к задаче из этого тренажёра.</p>
+      <div class="chp-pens"><span><i style="background:#d1263b"></i>силы</span><span><i style="background:#1f5bd8"></i>скорости</span><span><i style="background:#0e7f57"></i>ускорения</span></div>
+      <div class="hero-cta"><a class="btn primary" href="chertezhnik/index.html">Открыть Чертёжник →</a></div>
+    </div>
+  </section>`;
+}
 function viewStart(){
   const single = !!singleTopic();
   const sample = ["Закон Ома для участка цепи", "Уравнение Менделеева — Клапейрона", "Период математического маятника", "Уравнение Эйнштейна для фотоэффекта"]
@@ -3628,6 +3705,7 @@ function viewStart(){
       <button class="btn primary lg" data-act="start" id="startBtn">Начать тест →</button>
     </div>
   </section>
+  ${viewChPromo()}
   ${viewHistory()}
   ${viewRef()}`;
 }
@@ -4005,6 +4083,7 @@ function refCard(f){
       <button class="rc-cover" data-act="reveal" data-id="${f.id}">Вспомните формулу и нажмите, чтобы проверить</button>
     </div>
     <div class="rc-leg">${legendHTML(f)}</div>
+    ${CH_BY_FORMULA[f.id] ? `<a class="rc-ch" href="chertezhnik/index.html#${CH_BY_FORMULA[f.id].type}">Задача с чертежом: ${esc(CH_BY_FORMULA[f.id].name)} →</a>` : ""}
     <details class="rc-more"><summary>Как выразить величины · ${ok.length}</summary>
       <ul class="rc-list rc-der">${ok.map(t => `<li>${M(t)}</li>`).join("")}</ul>
     </details>
@@ -4098,7 +4177,7 @@ document.addEventListener("click", e => {
   const act = el.dataset.act;
   if (act !== "refReset" && S.confirmRefReset){ S.confirmRefReset = false; const rb = document.getElementById("refResetBtn"); if (rb) rb.textContent = "Сбросить отметки"; }
   switch (act){
-    case "goRef": scrollToRef(); return;
+    case "goRef": e.preventDefault(); scrollToRef(); return;
     case "goSetup": { const s = document.getElementById("setup"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     case "refSec":
       S.ref.sec = el.dataset.sec;
@@ -4151,6 +4230,35 @@ document.addEventListener("input", e => {
   if (e.target.id === "refSearch"){ S.ref.q = e.target.value; applyRefFilter(); }
 });
 
+function clearHash(){ try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+function showRefCard(id){
+  ensureRef();
+  S.ref.q = ""; S.ref.sec = "all"; S.ref.todo = false;
+  S.screen = "start"; render();
+  setTimeout(() => {
+    const card = document.getElementById("rc-" + id); if (!card) return;
+    card.classList.add("reveal", "flash");
+    const more = card.querySelector("details"); if (more) more.open = true;
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => card.classList.remove("flash"), 2600);
+  }, 60);
+}
+function handleHash(){
+  const h = location.hash.slice(1);
+  if (!h || S.screen === "task") return;
+  if (h === "ref"){ scrollToRef(); return; }
+  if (/^f\d+$/.test(h) && byId[h]){ showRefCard(h); return; }
+  if (/^train(-f\d+)+$/.test(h)){
+    const pool = h.split("-").slice(1).map(id => byId[id]).filter(Boolean);
+    if (!pool.length) return;
+    clearHash();
+    const keep = S.mode, tasks = tasksForPool("build", pool, pool);
+    startTest("build", tasks.length, pool, tasks);
+    S.mode = keep;
+  }
+}
+window.addEventListener("hashchange", handleHash);
+
 function render(){
   const keep = {};
   document.querySelectorAll("[data-keep-scroll]").forEach(el => { keep[el.id] = el.scrollTop; });
@@ -4159,8 +4267,10 @@ function render(){
   const tr = document.getElementById("topRight");
   tr.innerHTML = S.screen === "task"
     ? `<button class="btn ghost" data-act="exit">${S.confirmExit ? "Точно завершить? Нажмите ещё раз" : "Завершить тест"}</button>`
-    : S.screen === "result" ? `<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost" data-act="goRef">Справочник</button><button class="btn ghost" data-act="settings">Настройки</button></span>`
-    : `<button class="btn ghost" data-act="goRef">Справочник</button>`;
+    : S.screen === "result" ? `<button class="btn ghost" data-act="settings">Настройки</button>`
+    : "";
+  const nav = document.getElementById("topNav");
+  if (nav) nav.hidden = S.screen === "task";
   if (S.screen === "start") applyRefFilter();
   Object.keys(keep).forEach(id => { const el = document.getElementById(id); if (el) el.scrollTop = keep[id]; });
 }
@@ -4174,6 +4284,7 @@ document.addEventListener("click", e => {
   if (act !== "clearHist" && S.confirmClear){ S.confirmClear = false; }
   switch (act){
     case "home": e.preventDefault(); if (S.screen !== "task"){ S.screen = "start"; render(); } return;
+    case "navHome": e.preventDefault(); if (S.screen !== "task"){ S.screen = "start"; render(); window.scrollTo({ top: 0, behavior: "smooth" }); } return;
     case "mode": S.mode = el.dataset.mode; saveSettings(); render(); focusAfter(`#mode-${S.mode}`); return;
     case "preset": if (singleTopic()) return; S.count = +el.dataset.n; saveSettings(); render(); return;
     case "secT": {
@@ -4304,6 +4415,7 @@ document.addEventListener("visibilitychange", () => {
 
 ensureRef();
 render();
+handleHash();
 
 </script>
 </body>
