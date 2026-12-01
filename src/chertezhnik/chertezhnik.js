@@ -1,3 +1,4 @@
+/* Чертёжник — интерфейс: рисунок, анимация, проверка, память. Требует chertezhnik-engine.js. */
 (() => {
 'use strict';
 const E = window.ChertezhnikEngine;
@@ -19,10 +20,11 @@ const rid = () => Math.random().toString(36).slice(2, 10);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phone = matchMedia('(max-width: 600px)');
 
+/* ---------- scene model ---------- */
 const svg = $('#svg');
 let sc = null, B = {}, segs = {}, maxV = {}, maxA = {}, view = null, t = 0, playing = false, last = 0, speed = 1, hl = -1;
-const show = {F:true, v:true, a:true, o:true, proj:false, axes:true, path:true};
-const grp = k => k === 'F' ? 'F' : k === 'v' ? 'v' : k === 'a' ? 'a' : 'o';
+const show = {F:true, v:true, a:true, p:true, o:true, proj:false, axes:true, path:true};
+const grp = k => k === 'F' ? 'F' : k === 'v' ? 'v' : k === 'a' ? 'a' : k === 'p' ? 'p' : 'o';
 const KIND = {F:'сила', v:'скорость', a:'ускорение', p:'импульс', E:'напряжённость', B:'индукция', I:'ток', r:'перемещение'};
 
 function norm(raw){
@@ -45,6 +47,7 @@ function segF(m, p, u){
   else if (m.type === 'track'){ const pts = trackPts(m); if (pts.length){ const L = pts.cum[pts.length - 1], d = Math.max(0, Math.min(1, u / Math.max(1e-6, m.t1 - m.t0))) * L; let i = 1; while (i < pts.length - 1 && pts.cum[i] < d) i++; const a = pts[i - 1], b = pts[i] || a, seg = (pts.cum[i] - pts.cum[i - 1]) || 1, fr = Math.max(0, Math.min(1, (d - pts.cum[i - 1]) / seg)); q.x = a[0] + (b[0] - a[0]) * fr; q.y = a[1] + (b[1] - a[1]) * fr; } }
   else if (m.type === 'move'){ const to = A(m.to), e = ease(u / Math.max(1e-6, m.t1 - m.t0)); q.x = p.x + (num(to[0], p.x) - p.x) * e; q.y = p.y + (num(to[1], p.y) - p.y) * e; }
   else if (m.type === 'rot'){ q.rot = (p.rot || 0) + (num(m.to) - (p.rot || 0)) * ease(u / Math.max(1e-6, m.t1 - m.t0)); }
+  else if (m.type === 'pendsin'){ const pv = A(m.pivot), px = num(pv[0]), py = num(pv[1]), L = Math.hypot(p.x - px, p.y - py), th = Math.atan2(p.x - px, py - p.y) + num(m.amp, 20) * Math.PI / 180 * Math.sin(num(m.w, 2) * u); q.x = px + L * Math.sin(th); q.y = py - L * Math.cos(th); }
   else if (m.type === 'swing'){ q.rot = (p.rot || 0) + num(m.amp) * Math.sin(num(m.w, 2) * u + num(m.ph)); }
   return q;
 }
@@ -114,6 +117,7 @@ function axGeo(ax, tt){
   return {o, e1:[Math.cos(a1), Math.sin(a1)], e2:[Math.cos(a2), Math.sin(a2)], L:num(ax.len, 1.5)};
 }
 
+/* ---------- fit to the box ---------- */
 function ext(it, tt, add){
   const ps = l => A(l).forEach(p => { const q = P(p, tt); if (q) add(q[0], q[1]); });
   const bb = b => { b = A(b); add(num(b[0]), num(b[1])); add(num(b[2]), num(b[3])); };
@@ -155,6 +159,7 @@ function fit(W, H){
 }
 const X = x => view.ox + x * view.k, Y = y => view.oy - y * view.k;
 
+/* ---------- drawing ---------- */
 function arrow(x1, y1, x2, y2, cls, w = 2.6, hd = 11){
   const L = Math.hypot(x2 - x1, y2 - y1); if (L < 3) return '';
   const ux = (x2 - x1) / L, uy = (y2 - y1) / L, h = Math.min(hd, L * 0.55), hw = h * 0.42, bx = x2 - ux * h, by = y2 - uy * h;
@@ -176,7 +181,7 @@ function midLabel(pp, s){
 const CW = new Set(['red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gold', 'metal', 'hg', 'water', 'dark', 'light', 'glass', 'grey']);
 const cc = it => it.c && CW.has(it.c) ? ' c-' + it.c : '';
 const sw = it => it.w ? ` style="stroke-width:${num(it.w, 2)}"` : '';
-const ORDER = {level:1, ring:2, fringes:2, waves:3, coil:4, hemi:5, rod:6, band:6, spark:7, pt:9, arr:7, field:0, plot:1, ground:2, poly:2, mirror:2, lens:2, path:3, line:4, ray:4, rope:4, spring:4, el:4, box:5, ball:5, charge:5, pulley:6, dot:7, angle:7, dim:7, text:8};
+const ORDER = {ebar:8, level:1, ring:2, fringes:2, waves:3, coil:4, hemi:5, rod:6, band:6, spark:7, pt:9, arr:7, field:0, plot:1, ground:2, poly:2, mirror:2, lens:2, path:3, line:4, ray:4, rope:4, spring:4, el:4, box:5, ball:5, charge:5, pulley:6, dot:7, angle:7, dim:7, text:8};
 function drawItem(it, tt){
   const k = view.k, bp = () => pos(it.id, tt) || {x:num(it.x), y:num(it.y), rot:num(it.rot)};
   switch (it.t){
@@ -192,6 +197,7 @@ function drawItem(it, tt){
   case 'charge': { const p = bp(), cx = X(p.x), cy = Y(p.y), r = Math.max(10, num(it.r, 0.35) * k), neg = String(it.sign).trim() === '-' || it.sign === '−'; return `<circle class="chg ${neg ? 'n' : 'p'}" cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}"/><text class="sign" x="${f(cx)}" y="${f(cy + 6)}" text-anchor="middle">${neg ? '−' : '+'}</text>` + (it.label ? txt(cx + r + 4, cy + r + 12, it.label, 'lb', 'start') : ''); }
   case 'dot': { const p = bp(), cx = X(p.x), cy = Y(p.y), r = num(it.size, 3.6); return `<circle class="dt${cc(it)}" cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}"/>` + (it.label ? txt(cx - r - 4, cy - r - 5, it.label, 'lb', 'end') : ''); }
   case 'pt': return '';
+  case 'ebar': { const b = pos(it.of, tt); if (!b) return ''; const y0 = 0.35, fr = Math.max(0, Math.min(1, (b.y - y0) / Math.max(1e-6, num(it.hmax, 6) - y0))), v = it.what === 'p' ? fr : 1 - fr, x = X(num(it.x)), yb = Y(num(it.y)), w = num(it.w, 0.6) * k, H = num(it.h, 5) * k, h = Math.max(1, v * H); return `<rect class="lvl c-grey" x="${f(x)}" y="${f(yb - H)}" width="${f(w)}" height="${f(H)}" style="opacity:.35"/><rect class="lvl${cc(it)}" x="${f(x)}" y="${f(yb - h)}" width="${f(w)}" height="${f(h)}"/>` + txt(x + w / 2, yb + 18, it.label || ''); }
   case 'rod': {
     const p = bp(), cx = X(p.x), cy = Y(p.y), kind = it.kind || 'bar', a = -(p.rot || 0) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a), L = num(it.len, 4) * k / (kind === 'pointer' ? 1 : 2);
     const e1 = [cx + ux * L, cy + uy * L], e2 = kind === 'pointer' ? [cx, cy] : [cx - ux * L, cy - uy * L], pv = `<circle class="dt" cx="${f(cx)}" cy="${f(cy)}" r="2.8"/>`, ln = (p, q, cls, w) => `<line class="${cls}" x1="${f(p[0])}" y1="${f(p[1])}" x2="${f(q[0])}" y2="${f(q[1])}" style="stroke-width:${w}"/>`;
@@ -322,6 +328,7 @@ function render(){
   const sl = $('#scrub'); if (sc.T){ sl.value = Math.round(t / sc.T * 1000); $('#time').textContent = t.toFixed(1).replace('.', ',') + ' с'; }
 }
 
+/* ---------- player ---------- */
 const PLAY = '<svg viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z"/></svg>', PAUSE = '<svg viewBox="0 0 20 20"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg>', AGAIN = '<svg viewBox="0 0 20 20"><path d="M10 4V1L5.5 5 10 9V6a4.5 4.5 0 1 1-4.5 4.5H3.5A6.5 6.5 0 1 0 10 4z"/></svg>';
 function updPlay(){ const b = $('#playBtn'); b.innerHTML = playing ? PAUSE : (sc && t >= sc.T - 1e-6 ? AGAIN : PLAY); b.setAttribute('aria-label', playing ? 'Пауза' : 'Запустить'); }
 function frame(now){ if (!playing) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt * speed; if (t >= sc.T){ t = sc.T; playing = false; updPlay(); } render(); if (playing) requestAnimationFrame(frame); }
@@ -333,9 +340,10 @@ $('#speed').onclick = e => { const b = e.target.closest('button'); if (!b) retur
 const ro = new ResizeObserver(() => { view = null; render(); }); ro.observe($('#fig'));
 
 
+/* ---------- panels ---------- */
 function renderToggles(){
   const has = g => sc.vectors.some(v => grp(v.k) === g);
-  const list = [['F', 'Силы', 'var(--cF)'], ['v', 'Скорости', 'var(--cV)'], ['a', 'Ускорения', 'var(--cA)'], ['o', 'Токи', 'var(--cO)']].filter(([g]) => has(g));
+  const list = [['F', 'Силы', 'var(--cF)'], ['v', 'Скорости', 'var(--cV)'], ['a', 'Ускорения', 'var(--cA)'], ['p', 'Импульсы', 'var(--cO)'], ['o', 'Поля и токи', 'var(--cO)']].filter(([g]) => has(g));
   if (sc.vectors.some(v => v.comp)) list.push(['proj', 'Проекции', 'var(--btn)']);
   if (sc.axes.length) list.push(['axes', 'Оси', 'var(--ink)']);
   if (sc.items.some(it => it.t === 'path')) list.push(['path', 'Траектория', 'var(--ink)']);
@@ -356,7 +364,7 @@ function renderVecs(){
   $('#thx').hidden = $('#thy').hidden = !sp;
   const sw = g => `<svg width="24" height="10" aria-hidden="true" class="vec k-${g}"><line x1="1" y1="5" x2="16" y2="5" stroke-width="2.4"/><path class="hd" d="M23 5L15 1.2V8.8Z"/></svg>`;
   const VS = sc.vectors.map((v, i) => [v, i]).filter(([v]) => v.d);
-  $('#vbody').innerHTML = VS.length ? VS.map(([v, i]) => `<tr data-i="${i}"${i === hl ? ' class="on"' : ''}><td><span class="vn">${sw(grp(v.k))}<span class="sym">${htmlL(v.s)}</span></span><span class="dsc">${esc(KIND[v.k] || '')}</span></td><td>${esc(v.d || '')}</td>` +
+  $('#vbody').innerHTML = VS.length ? VS.map(([v, i]) => `<tr data-i="${i}"${i === hl ? ' class="on"' : ''}><td><span class="vn">${sw(grp(v.k))}<span class="sym">${htmlL(v.s)}</span></span><span class="dsc">${esc(v.kn || KIND[v.k] || '')}</span></td><td>${esc(v.d || '')}</td>` +
     (sp ? `<td data-l="на ${esc(n1)}"><span class="pj">${htmlL(v.px ?? '') || '—'}</span></td><td data-l="на ${esc(n2)}"><span class="pj">${htmlL(v.py ?? '') || '—'}</span></td>` : '') + '</tr>').join('')
     : '<tr><td colspan="4" class="empty">На этом рисунке векторов нет: это схема.</td></tr>';
   const ad = sc.axes[0]?.d;
@@ -376,6 +384,7 @@ function setScene(raw, opts = {}){
   if (sc.T && !reduce && opts.autoplay !== false) play();
 }
 
+/* ---------- memory: learned examples and answer keys ---------- */
 const LS = 'chertezhnik-local-v2', isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 const cleanMem = m => ({ex:A(m?.ex).filter(isObj).map(x => ({id:String(x.id || rid()), text:String(x.text || '').slice(0, 3000), label:String(x.label || '')})).filter(x => x.text && (TYPES.some(T => T.id === x.label) || EXPS.some(e => 'x:' + e.id === x.label))),
   keys:A(m?.keys).filter(isObj).map(x => ({id:String(x.id || rid()), h:String(x.h || ''), text:String(x.text || '').slice(0, 200), ans:String(x.ans || '').slice(0, 60)})).filter(x => x.h && x.ans)});
@@ -399,12 +408,15 @@ $('#exList').onclick = e => { const id = e.target.dataset.delEx; if (id){ mem.ex
 $('#keyList').onclick = e => { const id = e.target.dataset.delKey; if (id){ mem.keys = mem.keys.filter(x => x.id !== id); saveMem(); renderMem(); } };
 $('#teachType').innerHTML = `<optgroup label="Задачи">${TYPES.map(T => `<option value="${T.id}">${esc(T.name)}</option>`).join('')}</optgroup>` + SEC.map((n, i) => `<optgroup label="Опыты: ${esc(n)}">${EXPS.filter(e => e.sec === i).map(e => `<option value="x:${e.id}">${esc(e.name)}</option>`).join('')}</optgroup>`).join('');
 $('#teachForm').onsubmit = e => { e.preventDefault(); const v = $('#teachText').value.trim(); if (!v){ $('#teachText').focus(); return; } learn(v, $('#teachType').value); $('#teachText').value = ''; status('Запомнил пример: «' + tname($('#teachType').value) + '».'); };
+/* Storage: localStorage by default. To keep memory on your server, define before this script:
+   window.chertezhnikStorage = {load: async () => data | null, save: async data => {}, label: 'text for the page'} */
 const store = window.chertezhnikStorage || null;
 if (store){
   Promise.resolve().then(() => store.load()).then(d => { if (d){ mem = cleanMem(d); lsSet(LS, mem); train(mem.ex); renderMem(); } }).catch(() => {});
   $('#memWhere').textContent = store.label || 'Память сохраняется на сервере.';
 }
 
+/* ---------- drawing a problem ---------- */
 let cur = null;
 function status(msg, err){ const s = $('#status'); s.textContent = msg || ''; s.classList.toggle('err', !!err); }
 function drawText(text, force, quiet){
@@ -412,7 +424,7 @@ function drawText(text, force, quiet){
   if (!text){ status('Вставьте условие задачи.', true); $('#prob').focus(); return; }
   let an; try { an = analyze(text, force); } catch (e){ status('Не получилось разобрать условие. Попробуйте другую формулировку.', true); return; }
   cur = an;
-  const t = an.T.T[an.key], au = an.Q.au && an.Q.au.dim === t.dim ? an.Q.au.s : t.u, sc0 = an.T.scene(an.p, an.key, an.Q.g);
+  const t = an.tt || an.T.T[an.key], au = an.Q.au && an.Q.au.dim === t.dim ? an.Q.au.s : t.u, sc0 = an.T.scene(an.p, an.key, an.Q.g);
   sc0.given = an.given; sc0.find = [{s:t.s, u:showU(au), d:t.d}];
   setScene(sc0);
   attempts = []; renderAtt(); $('#verdict').hidden = true; $('#keyText').value = '';
@@ -437,6 +449,7 @@ $('#typeChips').onclick = e => {
   if (!cur) return; const id = b.dataset.t; if (id === cur.T.id) return; learn(cur.Q.raw, id); drawText(cur.Q.raw, id, true); status('Запомнил: такие задачи — «' + tname(id) + '».');
 };
 
+/* ---------- experiments: drawing, story and a quick quiz ---------- */
 let mode = 'task', curExp = null;
 function setMode(m){
   mode = m;
@@ -449,7 +462,7 @@ function setMode(m){
   if (m === 'task') $('#vecCard').hidden = false;
   $('#recog').hidden = true; renderExamples();
 }
-$('#tabTask').onclick = () => { if (mode !== 'task'){ setMode('task'); exIdx = 0; $('#prob').value = EX[0][1]; markEx(); drawText(EX[0][1]); } };
+$('#tabTask').onclick = () => { if (mode !== 'task'){ setMode('task'); exIdx = EX0; $('#prob').value = EX[EX0][2]; markEx(); drawText(EX[EX0][2]); } };
 $('#tabExp').onclick = () => { if (mode !== 'exp'){ setMode('exp'); const e = EXPS.find(x => x.id === 'rutherford') || EXPS[0]; $('#prob').value = e.name; showExp(e.id, null); } };
 function showExp(id, text, quiet){
   const e = EXPS.find(x => x.id === id); if (!e) return;
@@ -514,6 +527,7 @@ function go(text){
 $('#drawBtn').onclick = () => go($('#prob').value);
 $('#prob').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#drawBtn').click(); };
 
+/* ---------- answer check: local solver, the answer is never shown ---------- */
 let attempts = [];
 const VERD = {correct:'Верно', close:'Почти', wrong:'Неверно', unclear:'Не могу проверить'};
 function renderAtt(){ $('#att').innerHTML = attempts.slice(1).map(a => `<li><span>${esc(a.ans)}</span><span>${VERD[a.v]}</span></li>`).join(''); }
@@ -533,36 +547,51 @@ $('#keyBtn').onclick = () => {
   status('Запомнил ответ из сборника для этой задачи.'); if ($('#ans').value.trim()) check();
 };
 
-const EX = [
- ['Наклонная плоскость', 'Брусок массой 2 кг начинает соскальзывать с наклонной плоскости с углом наклона 30°. Коэффициент трения бруска о плоскость 0,2. Найдите ускорение бруска.'],
- ['Бросок под углом', 'Камень бросили с поверхности земли со скоростью 20 м/с под углом 45° к горизонту. Найдите максимальную высоту подъёма камня. Сопротивлением воздуха пренебречь.'],
- ['Бросок горизонтально', 'Мяч бросили горизонтально с балкона высотой 15 м со скоростью 8 м/с. На каком расстоянии от дома мяч упадёт на землю?'],
- ['Тянут за верёвку', 'Ящик массой 10 кг тянут по полу за верёвку с силой 50 Н, направленной под углом 30° к горизонту. Коэффициент трения 0,2. Найдите ускорение ящика.'],
- ['Брусок на столе', 'Брусок массой 3 кг лежит на гладком горизонтальном столе и связан нерастяжимой нитью, перекинутой через неподвижный блок, с грузом массой 1 кг. Найдите силу натяжения нити.'],
- ['Грузы через блок', 'Через неподвижный блок перекинута нить, к концам которой подвешены грузы массами 3 кг и 5 кг. Найдите ускорение грузов.'],
- ['Пуля в бруске', 'Пуля массой 10 г, летящая горизонтально со скоростью 500 м/с, попадает в брусок массой 2 кг, лежащий на гладком столе, и застревает в нём. Какое количество теплоты выделилось при ударе?'],
- ['Маятник', 'Математический маятник длиной 2,5 м совершает малые колебания. Найдите период колебаний. Ответ округлите до десятых.'],
- ['Пружина', 'Груз массой 400 г колеблется на пружине жёсткостью 160 Н/м. Найдите частоту колебаний.'],
- ['Протон в поле', 'Протон влетает в однородное магнитное поле с индукцией 0,1 Тл перпендикулярно линиям индукции со скоростью 10⁶ м/с. Найдите радиус окружности, по которой он движется.'],
- ['Закон Кулона', 'Два точечных заряда 4 нКл и −6 нКл находятся в вакууме на расстоянии 3 см друг от друга. С какой силой они взаимодействуют?'],
- ['Цепь с вольтметром', 'Источник с ЭДС 12 В и внутренним сопротивлением 1 Ом подключён к двум последовательно соединённым резисторам 2 Ом и 3 Ом. Что покажет вольтметр, подключённый к резистору 3 Ом?'],
- ['Линза', 'Предмет высотой 3 см находится на расстоянии 30 см от собирающей линзы с фокусным расстоянием 20 см. Найдите высоту изображения.']
+/* ---------- examples and recent ---------- */
+const EX = [ // [раздел, название, условие]
+ ['Кинематика', 'Бросок под углом', 'Камень бросили с поверхности земли со скоростью 20 м/с под углом 45° к горизонту. Найдите максимальную высоту подъёма камня. Сопротивлением воздуха пренебречь.'],
+ ['Кинематика', 'Бросок горизонтально', 'Мяч бросили горизонтально с балкона высотой 15 м со скоростью 8 м/с. На каком расстоянии от дома мяч упадёт на землю?'],
+ ['Кинематика', 'Уравнение движения', 'Координата тела меняется по закону x = 10 + 4t − t² (все величины в СИ). Через сколько секунд тело остановится?'],
+ ['Динамика', 'Наклонная плоскость', 'Брусок массой 2 кг начинает соскальзывать с наклонной плоскости с углом наклона 30°. Коэффициент трения бруска о плоскость 0,2. Найдите ускорение бруска.'],
+ ['Динамика', 'Тянут за верёвку', 'Ящик массой 10 кг тянут по полу за верёвку с силой 50 Н, направленной под углом 30° к горизонту. Коэффициент трения 0,2. Найдите ускорение ящика.'],
+ ['Динамика', 'Брусок на столе', 'Брусок массой 3 кг лежит на гладком горизонтальном столе и связан нерастяжимой нитью, перекинутой через неподвижный блок, с грузом массой 1 кг. Найдите силу натяжения нити.'],
+ ['Динамика', 'Грузы через блок', 'Через неподвижный блок перекинута нить, к концам которой подвешены грузы массами 3 кг и 5 кг. Найдите ускорение грузов.'],
+ ['Динамика', 'Вес в лифте', 'В лифте, который разгоняется вверх с ускорением 2 м/с², стоит человек массой 60 кг. Чему равен вес человека?'],
+ ['Динамика', 'Закон Гука', 'К пружине жёсткостью 250 Н/м подвесили груз массой 500 г. На сколько сантиметров растянется пружина?'],
+ ['Импульс', 'Импульс при отскоке', 'Мяч массой 400 г падает на пол со скоростью 6 м/с и отскакивает вертикально вверх с такой же по модулю скоростью. Найдите модуль изменения импульса мяча.'],
+ ['Импульс', 'Импульс системы', 'Два шара массами 2 кг и 3 кг движутся во взаимно перпендикулярных направлениях со скоростями 3 м/с и 2 м/с. Найдите модуль импульса системы шаров.'],
+ ['Импульс', 'Импульс силы', 'Мяч массой 0,5 кг после удара, длившегося 0,02 с, приобрёл скорость 10 м/с. Найдите среднюю силу удара.'],
+ ['Импульс', 'Отдача пушки', 'Из пушки массой 800 кг вылетает снаряд массой 10 кг со скоростью 400 м/с под углом 60° к горизонту. С какой скоростью откатится пушка?'],
+ ['Импульс', 'Пуля в бруске', 'Пуля массой 10 г, летящая горизонтально со скоростью 500 м/с, попадает в брусок массой 2 кг, лежащий на гладком столе, и застревает в нём. Какое количество теплоты выделится?'],
+ ['Импульс', 'Баллистический маятник', 'Пуля массой 10 г, летящая горизонтально со скоростью 500 м/с, попадает в ящик с песком массой 2,49 кг, подвешенный на длинной нити, и застревает в нём. На какую высоту поднимется ящик?'],
+ ['Энергия и колебания', 'Энергия и высота', 'Камень массой 200 г брошен вертикально вверх со скоростью 12 м/с. На какую высоту он поднимется, если на преодоление сопротивления воздуха ушло 20 % начальной энергии?'],
+ ['Энергия и колебания', 'Маятник', 'Математический маятник длиной 2,5 м совершает малые колебания. Найдите период колебаний. Ответ округлите до десятых.'],
+ ['Энергия и колебания', 'Пружина', 'Груз массой 400 г колеблется на пружине жёсткостью 160 Н/м. Найдите частоту колебаний.'],
+ ['Энергия и колебания', 'Уравнение колебаний', 'Координата груза на пружине меняется по закону x = 0,1 sin(2πt/T), период T = 0,8 с. Через какое минимальное время кинетическая энергия груза впервые станет равной нулю?'],
+ ['Энергия и колебания', 'Во сколько раз', 'Длину нити математического маятника увеличили в 4 раза. Во сколько раз увеличился период его колебаний?'],
+ ['Электричество и оптика', 'Протон в поле', 'Протон влетает в однородное магнитное поле с индукцией 0,1 Тл перпендикулярно линиям индукции со скоростью 10⁶ м/с. Найдите радиус окружности, по которой он движется.'],
+ ['Электричество и оптика', 'Закон Кулона', 'Два точечных заряда 4 нКл и −6 нКл находятся в вакууме на расстоянии 3 см друг от друга. С какой силой они взаимодействуют?'],
+ ['Электричество и оптика', 'Сила Ампера', 'Прямой проводник длиной 40 см, по которому течёт ток 5 А, находится в однородном магнитном поле с индукцией 0,1 Тл. Угол между проводником и линиями индукции 30°. Найдите силу Ампера.'],
+ ['Электричество и оптика', 'Цепь с вольтметром', 'Источник с ЭДС 12 В и внутренним сопротивлением 1 Ом подключён к двум последовательно соединённым резисторам 2 Ом и 3 Ом. Что покажет вольтметр, подключённый к резистору 3 Ом?'],
+ ['Электричество и оптика', 'Мощность тока', 'Электрический чайник мощностью 2 кВт включён в сеть напряжением 220 В. Найдите силу тока в нагревательном элементе.'],
+ ['Электричество и оптика', 'Линза', 'Предмет высотой 3 см находится на расстоянии 30 см от собирающей линзы с фокусным расстоянием 20 см. Найдите высоту изображения.'],
 ];
-let exIdx = 0, recent = A(lsGet('chertezhnik-recent-v2', [])).filter(x => typeof x === 'string').slice(0, 6);
+const EX0 = Math.max(0, EX.findIndex(e => e[1] === 'Импульс при отскоке'));
+let exIdx = EX0, recent = A(lsGet('chertezhnik-recent-v2', [])).filter(x => typeof x === 'string').slice(0, 6);
 function markEx(){ for (const b of $('#examples').querySelectorAll('.chip')) b.setAttribute('aria-current', b.dataset.x ? !!(curExp && curExp.e && curExp.e.id === b.dataset.x && !curExp.text) : +b.dataset.i === exIdx); }
 function renderExamples(){
   $('#examples').innerHTML = mode === 'exp'
     ? SEC.map((n, i) => `<div class="sec-h">${esc(n)}</div><div class="chips">${EXPS.filter(e => e.sec === i).map(e => `<button type="button" class="chip" data-x="${e.id}">${esc(e.name)}</button>`).join('')}</div>`).join('')
-    : `<div class="chips-h">Примеры — по одному на каждый тип, который я знаю</div><div class="chips">${EX.map(([n], i) => `<button type="button" class="chip" data-i="${i}">${esc(n)}</button>`).join('')}</div>`;
+    : `<div class="chips-h">Примеры — хотя бы по одному на каждый тип, который я знаю</div>` + [...new Set(EX.map(e => e[0]))].map(sec => `<div class="sec-h">${esc(sec)}</div><div class="chips">${EX.map((e, i) => e[0] === sec ? `<button type="button" class="chip" data-i="${i}">${esc(e[1])}</button>` : '').join('')}</div>`).join('');
   markEx();
 }
 $('#examples').onclick = e => {
   const b = e.target.closest('.chip'); if (!b) return;
   if (b.dataset.x){ const x = EXPS.find(q => q.id === b.dataset.x); $('#prob').value = x.name; showExp(x.id, null); markEx(); return; }
-  exIdx = +b.dataset.i; $('#prob').value = EX[exIdx][1]; markEx(); drawText(EX[exIdx][1]);
+  exIdx = +b.dataset.i; $('#prob').value = EX[exIdx][2]; markEx(); drawText(EX[exIdx][2]);
 };
-function renderRecent(){ const r = recent.filter(x => !EX.some(e => e[1] === x)); $('#recentWrap').hidden = !r.length; $('#recent').innerHTML = r.map(x => `<button type="button" class="chip" data-t="${esc(x)}">${esc(x.slice(0, 34))}…</button>`).join(''); }
-function pushRecent(text){ if (EX.some(e => e[1] === text)) return; recent = [text, ...recent.filter(x => x !== text)].slice(0, 6); lsSet('chertezhnik-recent-v2', recent); renderRecent(); }
+function renderRecent(){ const r = recent.filter(x => !EX.some(e => e[2] === x)); $('#recentWrap').hidden = !r.length; $('#recent').innerHTML = r.map(x => `<button type="button" class="chip" data-t="${esc(x)}">${esc(x.slice(0, 34))}…</button>`).join(''); }
+function pushRecent(text){ if (EX.some(e => e[2] === text)) return; recent = [text, ...recent.filter(x => x !== text)].slice(0, 6); lsSet('chertezhnik-recent-v2', recent); renderRecent(); }
 $('#recent').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; $('#prob').value = b.dataset.t; go(b.dataset.t); };
 
 train(mem.ex); renderMem(); renderRecent();
@@ -583,13 +612,17 @@ function renderFormulas(key){
   $('#ftrain').href = '../index.html#train-' + d.items.map(x => x.id).join('-');
   $('#ftrain').textContent = `Потренировать эти формулы (${d.items.length}) →`;
 }
-/* открыть по ссылке: chertezhnik/#incline — пример задачи этого типа, chertezhnik/#x-young — опыт */
-const EX_BY_TYPE = {incline:0, kin:1, pull:3, table:4, atwood:5, collision:6, pendulum:7, spring:8, magnetic:9, coulomb:10, circuit:11, lens:12};
+/* открыть по ссылке: chertezhnik/#incline — первый пример задачи этого типа, chertezhnik/#x-young — опыт */
+let exByType = null;
+function exampleFor(typeId){
+  if (!exByType){ exByType = {}; EX.forEach((e, i) => { try { const id = analyze(e[2]).T.id; if (!(id in exByType)) exByType[id] = i; } catch {} }); }
+  return exByType[typeId] ?? EX0;
+}
 function openFromHash(){
   const h = decodeURIComponent(location.hash.slice(1)), e = h.startsWith('x-') && EXPS.find(x => x.id === h.slice(2));
   if (e){ $('#prob').value = e.name; showExp(e.id, null); return; }
   if (mode !== 'task') setMode('task');
-  exIdx = EX_BY_TYPE[h] ?? 0; $('#prob').value = EX[exIdx][1]; drawText(EX[exIdx][1]); markEx();
+  exIdx = h ? exampleFor(h) : EX0; $('#prob').value = EX[exIdx][2]; drawText(EX[exIdx][2]); markEx();
 }
 window.addEventListener('hashchange', openFromHash);
 openFromHash();

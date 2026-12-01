@@ -1,3 +1,10 @@
+/* Чертёжник — стили. Цвета заданы токенами в :root, тёмная тема — через light-dark().
+   VOICE everyday: study tool for a school student, works offline in the browser
+   IDEA a squared school notebook and coloured pens: red = forces, blue = velocities, green = accelerations
+   PICTURE the live drawing of the problem on squared paper, animated, with vectors and projections
+   COLOUR white ground, ink #16213f, notebook-cover blue band; pens red/blue/green; at night the paper becomes a chalkboard
+   TYPE Literata (italic for physics symbols, 600 for titles) + Golos Text
+   LAYOUT laptop: problem, givens and answer check left (360px), drawing right with vectors below; phone: title, drawing, problem, vectors */
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0e131a);--ink:light-dark(#16213f,#e7ecf4);--mute:light-dark(#5b6478,#9ba6b8);
 --line:light-dark(#dde2ea,#283140);--card:light-dark(#ffffff,#141b25);--soft:light-dark(#f3f6fb,#1a2230);
@@ -147,7 +154,7 @@ svg .sign{font:600 17px "Golos Text",sans-serif;fill:var(--draw);stroke:none}
 .vec line{stroke:var(--c);stroke-linecap:round}
 .vec .hd{fill:var(--c)}
 .vec text{fill:var(--c)}
-.k-F{--c:var(--cF)}.k-v{--c:var(--cV)}.k-a{--c:var(--cA)}.k-o{--c:var(--cO)}
+.k-F{--c:var(--cF)}.k-p{--c:var(--cO)}.k-v{--c:var(--cV)}.k-a{--c:var(--cA)}.k-o{--c:var(--cO)}
 .comp line{stroke-dasharray:5 4;opacity:.85}
 .comp .hd{opacity:.85}
 .guide{stroke:var(--c);stroke-width:1;stroke-dasharray:1 4;opacity:.8}

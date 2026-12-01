@@ -19,14 +19,14 @@ const add = (key, title, names) => {
     out[key].items.push({ id: f.id, name: f.name, html: formulaHTML(f) });
   }
 };
-for (const [typeId, typeName, , names] of CH_TYPES) add(typeId, typeName, names);
+for (const [typeId, typeName, names] of CH_TYPES) add(typeId, typeName, names);
 for (const [expId, expName, names] of CH_EXPS) add('x:' + expId, expName, names);
 
 const same = (what, ours, theirs) => {
   for (const [id, name] of theirs) {
     const o = ours.find(x => x[0] === id);
     if (!o) problems.push(what + ' «' + name + '» (' + id + ') есть в Чертёжнике, но нет в src/d6_links.js');
-    else if (what === 'опыт' && o[1] !== name) problems.push('опыт ' + id + ' называется «' + name + '», а в src/d6_links.js — «' + o[1] + '»');
+    else if (o[1] !== name) problems.push(what + ' ' + id + ' называется «' + name + '», а в src/d6_links.js — «' + o[1] + '»');
   }
   for (const o of ours) if (!theirs.some(([id]) => id === o[0])) problems.push(what + ' ' + o[0] + ' есть в src/d6_links.js, но нет в Чертёжнике');
 };

@@ -1,14 +1,20 @@
+/* Чертёжник — движок: разбор условия, классификатор (наивный Байес), решатель и проверка ответа.
+   Не зависит от браузера: работает и в Node.js.
+   Браузер: window.ChertezhnikEngine. Node: const E = require('./chertezhnik-engine.js'). */
 (function (root, factory){
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ChertezhnikEngine = factory();
 })(typeof self !== 'undefined' ? self : this, function (){
 'use strict';
+/* ---------- local AI: text parsing ---------- */
 const D2R = Math.PI / 180;
 const SUPM = {'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁻':'-','⁺':''};
-const prep = s => String(s || '').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, m => '^' + [...m].map(c => SUPM[c]).join('')).replace(/ё/g, 'е').replace(/Ё/g, 'Е').replace(/[   ]/g, ' ').replace(/−/g, '-');
+const prep = s => String(s || '').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, m => '^' + [...m].map(c => SUPM[c]).join('')).replace(/ё/g, 'е').replace(/Ё/g, 'Е').replace(/[   ]/g, ' ').replace(/[⁠­\u0301]/g, '').replace(/−/g, '-').replace(/[⋅∙]/g, '·')
+  .replace(/кг\s*[·*]\s*м\s*\/\s*с(?![а-я])/g, 'кг·м/с').replace(/Н\s*[·*]\s*с(?![а-я])/g, 'Н·с').replace(/м\s*\/\s*c(?![a-zа-я])/g, 'м/с').replace(/м\s*\/\s+с(?![а-я])/g, 'м/с').replace(/(\d)\s*c(?=[\s.,;)?]|$)/g, '$1 с').replace(/(=|равн[а-я]*)\s*10\s+(\d{1,2})\s+(?=[А-ЯA-Z]|к?г\s|к?м[\s\/]|с[м\s])/g, (m, a, n) => a + ' ' + String(10 ** +n) + ' ').replace(/м\s*\/\s*с\s*(2|в\s+квадрате)(?![\d.,])/g, 'м/с^2').replace(/(^|[\s(,])([a-zA-Zυνωμ])\s+(\d)(?=\s*=)/g, '$1$2_$3');
 const supS = s => String(s).replace(/\^\(?(-?\d+)\)?/g, (m, e) => [...e].map(c => c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]).join(''));
 const nf = x => { if (!Number.isFinite(x)) return '∞'; const a = Math.abs(x); if (a !== 0 && (a < 1e-3 || a >= 1e5)){ const e = Math.floor(Math.log10(a)); return String(+(x / 10 ** e).toPrecision(3)).replace('.', ',') + '·10' + supS('^' + e); } return String(+x.toPrecision(3)).replace('.', ','); };
 const UNITS = [
+ ['кг·м/с','mom',1],['кг*м/с','mom',1],['кг∙м/с','mom',1],['Н·с','mom',1],['Н*с','mom',1],['Н∙с','mom',1],
  ['м/с^2','acc',1],['м/с2','acc',1],['км/ч','vel',1/3.6],['км/с','vel',1000],['м/с','vel',1],['см/с','vel',0.01],['рад/с','omega',1],
  ['мкКл','q',1e-6],['нКл','q',1e-9],['пКл','q',1e-12],['мКл','q',1e-3],['Кл','q',1],['кл','q',1],
  ['мкТл','B',1e-6],['мТл','B',1e-3],['Тл','B',1],['тл','B',1],
@@ -25,17 +31,20 @@ const UNITS = [
  ['километр','len',1000,1],['сантиметр','len',0.01,1],['миллиметр','len',1e-3,1],['метр','len',1,1],
  ['км','len',1000],['дм','len',0.1],['см','len',0.01],['мм','len',1e-3],['мкм','len',1e-6],['нм','len',1e-9],['м','len',1],
  ['секунд','time',1,1],['мин','time',60,1],['час','time',3600,1],['мс','time',1e-3],['ч','time',3600],['с','time',1],
- ['°C','T',null],['°С','T',null],['К','T',1],['°','ang',1],['градус','ang',1,1]
+ ['°C','T',null],['°С','T',null],['К','T',1],['°','ang',1],['градус','ang',1,1],
+ ['килоджоул','E',1e3,1],['джоул','E',1,1],['килоньютон','F',1e3,1],['ньютон','F',1,1],['киловатт','P',1e3,1],['ватт','P',1,1],['киловольт','U',1e3,1],['вольт','U',1,1],
+ ['миллиампер','I',1e-3,1],['ампер','I',1,1],['микрокулон','q',1e-6,1],['нанокулон','q',1e-9,1],['кулон','q',1,1],['миллитесл','B',1e-3,1],['тесл','B',1,1],['килопаскал','p',1e3,1],['паскал','p',1,1],
+ ['H','F',1],['мкс','time',1e-6],['нА','I',1e-9],['мегаджоул','E',1e6,1],['миллиджоул','E',1e-3,1],['микроньютон','F',1e-6,1],['миллиньютон','F',1e-3,1],['наноньютон','F',1e-9,1],['мкН','F',1e-6],['нН','F',1e-9],['микрокулон','q',1e-6,1],['килогерц','nu',1e3,1],['герц','nu',1,1],['диоптри','D',1,1],['килоом','R',1e3,1],['миллисекунд','time',1e-3,1]
 ];
 const UNITRE = UNITS.map(([s, dim, f, sfx]) => ({s, dim, f, re:new RegExp('^' + s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + (sfx ? '[а-я]*' : '') + '(?![A-Za-zА-Яа-я0-9])')}));
 const unitBy = s => UNITRE.find(u => u.s === prep(s));
 function scan(s){
-  const qs = [], lo = s.toLowerCase(), re = /\d+(?:[.,]\d+)?/g; let m, prevEnd = 0;
+  const qs = [], lo = s.toLowerCase(), re = /\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]\d)|\d+(?:[.,]\d+)?/g; let m, prevEnd = 0;
   while ((m = re.exec(s))){
     const st = m.index; if (st > 0 && /[A-Za-zА-Яа-я_]/.test(s[st - 1])) continue;
-    let val = parseFloat(m[0].replace(',', '.')), end = st + m[0].length, mm, mult = 1;
+    let val = parseFloat(m[0].replace(/[ \u00a0\u202f]/g, '').replace(',', '.')), end = st + m[0].length, mm, mult = 1;
     const dec = (m[0].split(/[.,]/)[1] || '').length, rest = s.slice(end);
-    if ((mm = rest.match(/^\s*[·*×xх]\s*10\s*(?:\^\s*\(?\s*(-?\d+)\s*\)?|(-\d+))/))){ mult = 10 ** +(mm[1] ?? mm[2]); end += mm[0].length; }
+    if ((mm = rest.match(/^\s*[·*×xх]\s*10\s*(?:\^\s*\(?\s*(-?\s*\d+)\s*\)?|(-\d+)|\s(\d{1,2})(?![\d.,]))/))){ mult = 10 ** +String(mm[1] ?? mm[2] ?? mm[3]).replace(/\s/g, ''); end += mm[0].length; }
     else if ((mm = rest.match(/^\s*\^\s*\(?\s*(-?\d+)\s*\)?/))){ val = val ** +mm[1]; end += mm[0].length; }
     val *= mult;
     let neg = st > 0 && s[st - 1] === '-' && (st < 2 || /[\s=(:]/.test(s[st - 2]));
@@ -47,18 +56,26 @@ function scan(s){
     qs.push({val, si:unit && unit.f != null ? val * unit.f : val, dim:unit ? unit.dim : null, f:unit && unit.f != null ? unit.f : 1, unit:unit ? unit.s : '', st, end, ctx, after:lo.slice(end, end + 30), str:supS(s.slice(st - (neg ? 1 : 0), end).trim()), tolRaw:0.5 * 10 ** -dec * mult});
     prevEnd = end;
   }
+  for (let i = qs.length - 2; i >= 0; i--){ const a = qs[i], b = qs[i + 1]; if (!a.dim && b.dim && /^\s*(до|и|или|-|–)\s*$/.test(s.slice(a.end, b.st))){ a.dim = b.dim; a.f = b.f; a.unit = b.unit; a.si = a.val * b.f; a.str += ' ' + b.unit; a.tolRaw *= 1; } }
   return qs;
 }
-const QW = /(найди|найти|определи|вычисли|рассчита|чему\s+равн|каков|какой|какую|какая|каково|какое|каких|сколько|что покажет|во сколько|на како|на каком|с какой|за какое|через какое|где )/;
+const QW = /(на сколько|найди|найти|определи|вычисли|рассчита|чему\s+равн|каков|какой|какую|какая|каково|какое|каких|сколько|что покажет|во сколько|на како|на каком|с какой|за какое|через какое|где )/;
 function parseQ(text){
   const s = prep(text), lo = s.toLowerCase(), qs = scan(s);
   let qStart = -1;
   for (const m of lo.matchAll(/[^.!?]+[.!?]?/g)){ const k = m[0].search(QW); if (k >= 0) qStart = m.index + k; }
   if (qStart < 0){ const k = lo.slice(0, -1).lastIndexOf('. '); qStart = k >= 0 ? k + 2 : 0; }
   let g = 10; const gm = lo.match(/g\s*=\s*(9[.,]8\d?|10)/); if (gm) g = parseFloat(gm[1].replace(',', '.'));
-  let au = null; const am = s.match(/[Оо]твет\S*\s+(?:дайте|выразите|запишите|приведите|укажите)?\s*в\s+([^\s,;)]+)/);
-  if (am){ const w = am[1].replace(/\.$/, ''); au = UNITRE.find(u => u.f != null && u.re.test(w)) || null; }
-  return {raw:text, s, lo, qs, qStart, question:lo.slice(qStart), g, au};
+  let au = null; const am = s.match(/[Оо]твет\S*\s+(?:дайте|выразите|запишите|приведите|укажите)?\s*в\s+([^.;)]{1,60})/);
+  if (am){
+    const w = am[1].toLowerCase().trim(), PH = [[/^километр\S*\s+в\s+час/, 'км/ч'], [/^метр\S*\s+в\s+секунду\s+в\s+квадрате/, 'м/с^2'], [/^метр\S*\s+в\s+секунду/, 'м/с'], [/^сантиметр\S*\s+в\s+секунду/, 'см/с'], [/^килограмм\S*\s+(на\s+|·\s*)?метр\S*\s+в\s+секунду|^кг\s*[·*∙]?\s*м\/с/, 'кг·м/с'], [/^ньютон\S*\s+(на\s+)?секунд|^н\s*[·*∙]\s*с/, 'Н·с'], [/^ньютон\S*\s+на\s+метр|^н\/м/, 'Н/м']];
+    const ph = PH.find(([re]) => re.test(w));
+    if (ph) au = UNITRE.find(u => u.s === ph[1]) || null;
+    else { const w1 = am[1].trim().split(/[\s,]+/)[0].replace(/\.$/, ''); au = UNITRE.find(u => u.f != null && u.re.test(w1)) || null; }
+  }
+  if (!au){ const m2 = lo.match(/сколько\s+(сантиметр|миллиметр|метр|километр|секунд|минут|джоул|ньютон|килоджоул|миллиньютон)\S*/); if (m2) au = UNITRE.find(u => u.f != null && u.re.test(m2[1] + (m2[1].endsWith('р') ? 'ов' : ''))) || null; }
+  const question = lo.slice(qStart);
+  return {raw:text, s, lo, qs, qStart, question, qmain:question.split('?')[0].split(/,?\s+если\s/)[0], g, au};
 }
 function take(Q, dim, re, opt = {}){
   const c = Q.qs.filter(q => q.dim === dim && !q.used);
@@ -74,6 +91,7 @@ const gG = Q => ({s:'g', v:nf(Q.g) + ' м/с²', d:'ускорение своб�
 const noMu = lo => /гладк|без трени|трение отсутств|трением пренебр|трения нет/.test(lo) ? 'трения нет' : 'трение не указано — считаю μ = 0';
 const TYPES = [], def = o => (TYPES.push(o), o);
 
+/* ---------- kinematics: throw and fall ---------- */
 function kinS(p, g){
   const a = p.al * D2R, vx = Math.abs(p.v0 * Math.cos(a)) < 1e-9 ? 0 : p.v0 * Math.cos(a), vy = p.v0 * Math.sin(a), up = Math.max(vy, 0);
   const tf = (vy + Math.sqrt(vy * vy + 2 * g * p.h0)) / g, vyl = vy - g * tf;
@@ -89,15 +107,19 @@ def({id:'kin', name:'Бросок и падение',
   'Камень падает с крыши дома. С какой скоростью камень упадёт на землю? Сопротивление воздуха не учитывать.'],
  read(Q){
   const lo = Q.lo, given = [], miss = new Set();
-  const v = take(Q, 'vel', /скорост|брос|брош|вылет|запущ|выпущ|бьет|удар|лет/), a = take(Q, 'ang', /угл|горизонт/), h = take(Q, 'len', /высот|балкон|крыш|обрыв|башн|мост|скал|этаж|окн|стол|вершин/, {strict:true});
+  const v = take(Q, 'vel', /скорост|брос|брош|вылет|запущ|выпущ|бьет|удар|лет/), a = take(Q, 'ang', /угл|горизонт/), hm0 = take(Q, 'len', /(максимальн|наибольш)\S*\s+(\S+\s+){0,3}$|достиг\S*\s+(\S+\s+){0,3}$/, {strict:true}), h = hm0 ? null : take(Q, 'len', /высот|балкон|крыш|обрыв|башн|мост|скал|этаж|окн|стол|вершин/, {strict:true});
+  const hm = hm0 || (!h ? take(Q, 'len', /максимальн|наибольш|достиг|поднял|подним/, {strict:true}) : null);
   const p = {v0:v ? Math.abs(v.si) : 0, h0:h ? Math.abs(h.si) : 0}; let src = '';
+  if (/энерги/.test(Q.qmain || Q.question)) miss.add('energy'); if (/наклонн|горк|склон|уклон/.test(lo)){ miss.add('slope'); miss.add('slope2'); }
   if (a) p.al = (/вниз|ниже горизонт/.test(a.ctx + a.after) ? -1 : 1) * Math.abs(a.si);
   else if (/горизонтально(?![а-я])/.test(lo)){ p.al = 0; src = 'брошено горизонтально'; }
   else if (/вверх/.test(lo)){ p.al = 90; src = 'вертикально вверх'; }
   else if (/вниз/.test(lo) && v){ p.al = -90; src = 'вертикально вниз'; }
   else if (!v || /свободн|пада|упал|уронил|отпусти|без начальн|сорвал/.test(lo)){ p.al = -90; if (v) src = 'вертикально вниз'; else { p.v0 = 0; src = 'fall'; } }
   else { p.al = 45; miss.add('al'); }
+  if (hm){ p.hmaxG = hm.si; given.push(gq('h_max', hm, 'максимальная высота подъёма')); if (!v){ const a0 = (p.al ?? 90) * D2R, sn = Math.sin(a0) || 1; p.v0 = Math.sqrt(2 * Q.g * hm.si) / sn; } }
   if (v) given.push(gq('v_0', v, 'начальная скорость'));
+  else if (hm) {}
   else if (src === 'fall') given.push({s:'v_0', v:'0', d:'без начальной скорости'});
   else { p.v0 = 10; miss.add('v0'); given.push(gx('v_0', '10 м/с')); }
   if (a) given.push(gq('α', a, p.al < 0 ? 'угол ниже горизонта' : 'угол к горизонту'));
@@ -108,10 +130,11 @@ def({id:'kin', name:'Бросок и падение',
   given.push(gG(Q));
   return {p, given, miss};
  },
- targets:[[/(максимальн|наибольш)\S*\s+высот|высот\S*\s+подъем|на какую (максимальную |наибольшую )?высоту|какой (максимальной |наибольшей )?высоты/, 'hmax'], [/скорост\S*.*(в (верхней|высшей|наивысшей) точке)/, 'vtop'], [/угол.*(падени|приземлен|землей|в момент)/, 'beta'], [/время подъема|за какое время .*подним|время, за которое .*подним/, 'tup'], [/дальност|расстояни|как далеко|на каком расстоянии|на какое расстояние/, 'L'], [/скорост/, 'vland'], [/врем|сколько (времени|секунд)|через какое|за какое|продолжительн/, 'tf']],
+ targets:[[/(с какой|какой была|чему равна|найдите)\s+(\S+\s+)?начальн\S*\s+скорост|начальн\S*\s+скорост\S*\s+(тела|камня|мяча)?\s*\?|с какой\s+(начальной\s+)?скоростью\s+(\S+\s+){0,3}брош/, 'v0'], [/(максимальн|наибольш)\S*\s+высот|высот\S*\s+подъем|на какую (максимальную |наибольшую )?высоту|какой (максимальной |наибольшей )?высоты/, 'hmax'], [/скорост\S*.*(в (верхней|высшей|наивысшей) точке)/, 'vtop'], [/угол.*(падени|приземлен|землей|в момент)/, 'beta'], [/время подъема|за какое время .*подним|время, за которое .*подним/, 'tup'], [/дальност|расстояни|как далеко|на каком расстоянии|на какое расстояние/, 'L'], [/скорост/, 'vland'], [/врем|сколько (времени|секунд)|через какое|за какое|продолжительн/, 'tf']],
  defT:p => p.al === 0 ? 'L' : p.al > 0 ? 'hmax' : 'tf',
  hint:'Разложите движение на две оси: по x оно равномерное, по y — с ускорением g. Включите «Проекции» и посмотрите на v_x и v_y.',
  T:{
+  v0:{s:'v_0', u:'м/с', dim:'vel', d:'начальная скорость', uses:['al'], f:p => p.v0},
   hmax:{s:'h_max', u:'м', dim:'len', d:'максимальная высота подъёма', uses:['v0','al'], f:(p, g) => kinS(p, g).hmax, wrong:(p, g) => { const sn = Math.sin(p.al * D2R); return [[p.v0 ** 2 / (2 * g) + p.h0, 'Для высоты подъёма важна только вертикальная проекция скорости v_0·sin α'], [kinS(p, g).hmax - p.h0, 'Не забудьте начальную высоту, с которой брошено тело'], [p.v0 ** 2 * sn / (2 * g) + p.h0, 'Проекция скорости входит в формулу в квадрате: (v_0·sin α)²'], [p.v0 ** 2 * sn * sn / g + p.h0, 'Высота подъёма h = v_y²/(2g) — не забудьте двойку']]; }},
   L:{s:'L', u:'м', dim:'len', d:'дальность полёта', uses:['v0','al','h0'], f:(p, g) => kinS(p, g).L, wrong:(p, g) => { const r = kinS(p, g); return [[p.v0 ** 2 * Math.sin(p.al * D2R) / g, 'В формуле дальности (с земли на землю) стоит sin 2α'], [Math.abs(r.vx) * r.tup, 'Вы взяли только время подъёма — а тело летит ещё и вниз'], [p.v0 * r.tf, 'Дальность считается по горизонтальной проекции скорости v_0·cos α']]; }},
   tf:{s:'t', u:'с', dim:'time', d:'время полёта (падения)', uses:['v0','al','h0'], f:(p, g) => kinS(p, g).tf, wrong:(p, g) => [[kinS(p, g).tup, 'Это время подъёма, а полёт включает и спуск'], [Math.sqrt(2 * p.h0 / g), 'Учтите начальную скорость тела'], [Math.sqrt(p.h0 / g), 'Из h = gt²/2 время t = √(2h/g) — не потеряйте двойку']]},
@@ -141,6 +164,7 @@ def({id:'kin', name:'Бросок и падение',
    motions:[{id:'k', t:[0, Td], type:'kin', v:[r.vx * s * ts, r.vy * s * ts], a:[0, -g * s * ts * ts]}], T:Td + 0.3, notes};
  }});
 
+/* ---------- inclined plane ---------- */
 function incS(p, g){
   const a = p.al * D2R, sn = Math.sin(a), cs = Math.cos(a), N = p.m * g * cs;
   if (p.up){ const a1 = g * (sn + p.mu * cs), back = Math.tan(a) > p.mu + 1e-12, a2 = back ? g * (sn - p.mu * cs) : 0; return {N, Ftr:p.mu * N, a:a1, a2, back, s:p.v0 ** 2 / (2 * a1), t:p.v0 / a1, v:0}; }
@@ -148,6 +172,8 @@ function incS(p, g){
   const ac = g * (sn - p.mu * cs); let v = null, t = null, s = null;
   if (p.tg != null){ t = p.tg; v = p.v0 + ac * t; s = p.v0 * t + ac * t * t / 2; }
   else if (p.L){ s = p.L; v = Math.sqrt(Math.max(0, p.v0 ** 2 + 2 * ac * p.L)); t = Math.abs(ac) > 1e-9 ? (v - p.v0) / ac : p.L / p.v0; }
+  else if (p.vEnd != null && ac > 0){ v = p.vEnd; s = v * v / (2 * ac); t = v / ac; }
+  if (p.h != null && !p.mu && v == null) v = Math.sqrt(2 * g * p.h);
   return {N, Ftr:p.mu * N, a:Math.abs(ac), v, s, t};
 }
 def({id:'incline', name:'Наклонная плоскость',
@@ -155,18 +181,20 @@ def({id:'incline', name:'Наклонная плоскость',
   'Шайбу толкнули вверх по наклонной плоскости со скоростью 4 м/с. Угол наклона плоскости 30°. Какой путь пройдёт шайба до остановки?',
   'Тело лежит на наклонной плоскости, угол наклона 20°. Найдите силу трения покоя, действующую на тело.',
   'Санки скатываются с горки высотой 5 м, угол наклона горки 30° к горизонту. Трение отсутствует. Найдите скорость у подножия горки.',
-  'С какой силой брусок давит на наклонную плоскость? Наклонная плоскость длиной 2 м, угол при основании.'],
+  'С какой силой брусок давит на наклонную плоскость? Наклонная плоскость длиной 2 м, угол при основании.',
+  'Автомобиль с выключенным двигателем имеет скорость 20 м/с. Какое расстояние он проедет до полной остановки вверх по склону горы под углом 30° к горизонту? Шайба соскальзывает с гладкой наклонной плоскости высотой 80 см.'],
  read(Q){
   const lo = Q.lo, p = {}, given = [], miss = new Set();
-  const a = take(Q, 'ang', /угл|наклон/), m = take(Q, 'm', null), v = take(Q, 'vel', null), L = take(Q, 'len', /длин|путь|расстоян|пройд|скатыв|съезж|спуст/, {strict:true}), h = take(Q, 'len', /высот/, {strict:true}), tq = take(Q, 'time', null, {strict:false});
+  const a = take(Q, 'ang', /угл|наклон/), m = take(Q, 'm', null), v = take(Q, 'vel', null), L = take(Q, 'len', /длин|путь|расстоян|пройд|скатыв|съезж|спуст|проехав|прокатив|проеха/, {strict:true}), h = take(Q, 'len', /высот/, {strict:true}), tq = take(Q, 'time', null, {strict:false});
   const mu = dimless(Q, /трени|μ|мю/);
   if (m){ p.m = m.si; given.push(gq('m', m, 'масса тела')); } else { p.m = 1; miss.add('m'); }
   if (a){ p.al = a.si; given.push(gq('α', a, 'угол наклона')); } else { p.al = 30; miss.add('al'); given.push(gx('α', '30°')); }
   if (mu){ p.mu = mu.val; given.push({s:'μ', v:mu.str, d:'коэффициент трения'}); } else { p.mu = 0; given.push({s:'μ', v:'0', d:noMu(lo)}); }
   p.v0 = v ? Math.abs(v.si) : 0; if (v) given.push(gq('v_0', v, 'начальная скорость'));
   p.up = !!v && /вверх/.test(lo);
-  if (L){ p.L = L.si; given.push(gq('L', L, 'путь вдоль плоскости')); } else if (h){ p.h = h.si; p.L = h.si / Math.sin(p.al * D2R); given.push(gq('h', h, 'высота')); } else { p.L = null; miss.add('L'); }
+  if (L){ p.L = L.si; given.push(gq('L', L, 'путь вдоль плоскости')); } else if (h){ p.h = h.si; p.L = a ? h.si / Math.sin(p.al * D2R) : null; given.push(gq('h', h, 'высота')); } else { p.L = null; miss.add('L'); }
   if (tq){ p.tg = tq.si; given.push(gq('t', tq, 'время движения')); }
+  if (v && !p.up && /горизонтальн\S*\s+участ|у основани|внизу|у подножи/.test(v.ctx.slice(-100))){ p.vEnd = p.v0; p.v0 = 0; }
   given.push(gG(Q));
   return {p, given, miss};
  },
@@ -177,8 +205,8 @@ def({id:'incline', name:'Наклонная плоскость',
   a:{s:'a', u:'м/с²', dim:'acc', d:'модуль ускорения тела', uses:['al'], f:(p, g) => incS(p, g).a, wrong:(p, g) => { const sn = Math.sin(p.al * D2R), cs = Math.cos(p.al * D2R); return p.up ? [[g * (sn - p.mu * cs), 'При движении вверх сила трения направлена вниз — вместе с проекцией mg'], [g * sn, 'Не забудьте силу трения']] : [[g * sn, 'Вы не учли силу трения'], [g * (sn + p.mu * cs), 'Сила трения направлена против движения — вверх вдоль плоскости'], [g * (cs - p.mu * sn), 'Похоже, перепутаны sin α и cos α в проекциях mg'], [g * (sn - p.mu), 'Сила трения равна μN, а N = mg·cos α']]; }},
   Ftr:{s:'F_тр', u:'Н', dim:'F', d:'сила трения', uses:['al','m'], f:(p, g) => incS(p, g).Ftr, wrong:(p, g) => [[p.mu * p.m * g, 'На наклонной плоскости N = mg·cos α, а не mg'], [p.mu * p.m * g * Math.sin(p.al * D2R), 'Проекция mg на нормаль — mg·cos α'], [p.mu * p.m * g * Math.cos(p.al * D2R), 'Тело покоится — действует сила трения покоя, она не равна μN']]},
   N:{s:'N', u:'Н', dim:'F', d:'сила реакции опоры (сила давления)', uses:['al','m'], f:(p, g) => incS(p, g).N, wrong:(p, g) => [[p.m * g, 'На наклонной плоскости N = mg·cos α, а не mg'], [p.m * g * Math.sin(p.al * D2R), 'Перепутаны sin α и cos α']]},
-  s:{s:'s', u:'м', dim:'len', d:'путь', uses:p => p.up ? ['al'] : p.tg != null ? ['al'] : ['al','L'], f:(p, g) => incS(p, g).s, wrong:(p, g) => [[p.v0 ** 2 / (2 * g * Math.sin(p.al * D2R)), 'Вы не учли силу трения'], [2 * (incS(p, g).s || 0), 'Путь до остановки s = v_0²/(2a) — не потеряйте двойку в знаменателе']]},
-  v:{s:'v', u:'м/с', dim:'vel', d:'скорость в конце пути', uses:p => p.tg != null ? ['al'] : ['al','L'], f:(p, g) => incS(p, g).v, wrong:(p, g) => [[Math.sqrt(2 * g * (p.L || 0) * Math.sin(p.al * D2R)), 'Вы не учли силу трения'], [Math.sqrt(2 * g * (p.L || 0)), 'Тело опускается не на L, а на высоту L·sin α']]},
+  s:{s:'s', u:'м', dim:'len', d:'путь', uses:p => p.up || p.vEnd != null ? ['al'] : p.tg != null ? ['al'] : ['al','L'], f:(p, g) => incS(p, g).s, wrong:(p, g) => [[p.v0 ** 2 / (2 * g * Math.sin(p.al * D2R)), 'Вы не учли силу трения'], [2 * (incS(p, g).s || 0), 'Путь до остановки s = v_0²/(2a) — не потеряйте двойку в знаменателе']]},
+  v:{s:'v', u:'м/с', dim:'vel', d:'скорость в конце пути', uses:p => p.h != null && !p.mu ? [] : p.tg != null ? ['al'] : ['al','L'], f:(p, g) => incS(p, g).v, wrong:(p, g) => [[Math.sqrt(2 * g * (p.L || 0) * Math.sin(p.al * D2R)), 'Вы не учли силу трения'], [Math.sqrt(2 * g * (p.L || 0)), 'Тело опускается не на L, а на высоту L·sin α']]},
   t:{s:'t', u:'с', dim:'time', d:'время движения', uses:p => p.up ? ['al'] : ['al','L'], f:(p, g) => incS(p, g).t, wrong:(p, g) => [[Math.sqrt((p.L || 0) * 2 / (g * Math.sin(p.al * D2R))), 'Вы не учли силу трения']]},
  },
  scene(p, key, g){
@@ -222,6 +250,7 @@ def({id:'incline', name:'Наклонная плоскость',
    axes:[{at:ap, angle:p.up ? al : dn, ay:al + 90, len:1.5, x:'x', y:'y', d:p.up ? 'Ось x — вверх вдоль плоскости (по начальной скорости), ось y — перпендикулярно плоскости.' : 'Ось x — вниз вдоль плоскости (по движению), ось y — перпендикулярно плоскости.'}]};
  }});
 
+/* ---------- horizontal surface, pulling force ---------- */
 function pullS(p, g){
   const b = p.be * D2R, cs = Math.cos(b), sn = Math.sin(b);
   if (p.uni){ const F = p.F ?? p.mu * p.m * g / (cs + p.mu * sn), N = p.m * g - F * sn; return {F, N, Ftr:p.mu * N, a:0}; }
@@ -236,23 +265,31 @@ def({id:'pull', name:'Тело тянут по горизонтали',
   'Санки тянут за верёвку с силой тяги под углом к горизонту. Сила трения скольжения санок о снег. С какой силой нужно тянуть санки, чтобы они двигались равномерно?'],
  read(Q){
   const lo = Q.lo, p = {}, given = [], miss = new Set();
-  const m = take(Q, 'm', null), F = take(Q, 'F', /сил|тяг|тян|приложен|действ|динамометр|толка/), b = take(Q, 'ang', /угл|горизонт/), mu = dimless(Q, /трени|μ|мю/);
+  const Fsd = (q => { if (q) q.used = true; return q || null; })(Q.qs.find(q => q.dim === 'F' && /сдвину|стронуть/.test(q.ctx.slice(-110))));
+  const fpos = [...lo.matchAll(/сил\S*\s+трени/g)].map(m => m.index).find(i => i < Q.qStart);
+  const Ft = take(Q, 'F', /сил\S*\s+трени\S*\s+(\S+\s+){0,3}$|трени\S*\s+(равн|составля)\S*\s*$/, {strict:true}) || (fpos == null ? null : (q => { if (q) q.used = true; return q || null; })(Q.qs.find(q => q.dim === 'F' && !q.used && q.st > fpos && q.st - fpos < 160 && q.st < Q.qStart))), Nq = take(Q, 'F', /давлени\S*\s+(\S+\s+){0,2}$|реакци\S*\s+(\S+\s+){0,2}$/, {strict:true}) || (q => { if (q) q.used = true; return q || null; })(Q.qs.find(q => q.dim === 'F' && !q.used && /нормальн\S*\s+(\S+\s+){0,7}$/.test(q.ctx.slice(-90))));
+  if (/после\s+(уменьш|увелич)|(уменьш|увелич)\S*\s+(\S+\s+){0,4}в\s+\d+(?:[.,]\d+)?\s+раз|в\s+\d+(?:[.,]\d+)?\s+раз\S*\s+(больш|меньш)|вдвое|втрое/.test(lo)) miss.add('scale');
+  const m = take(Q, 'm', null), Fa = take(Q, 'F', /сил|тяг|тян|приложен|действ|динамометр|толка/), Fb = take(Q, 'F', null), [F, F2] = Fa && Fb && Fa.st > Fb.st ? [Fb, Fa] : [Fa, Fb], b = take(Q, 'ang', /угл|горизонт/), mu = dimless(Q, /трени|μ|мю/);
+  if (Ft){ p.Ftr = Ft.si; given.push(gq('F_тр', Ft, 'сила трения')); } if (Nq){ p.Nq = Nq.si; given.push(gq('N', Nq, 'сила нормального давления')); } if (F2){ p.F2 = F2.si; given.push(gq('F_2', F2, 'новая сила тяги')); }
   p.uni = /равномерн|с постоянной скорост/.test(lo);
-  if (m){ p.m = m.si; given.push(gq('m', m, 'масса тела')); } else { p.m = 1; miss.add('m'); given.push(gx('m', '1 кг')); }
-  if (F){ p.F = F.si; given.push(gq('F', F, 'сила тяги')); } else { p.F = null; if (!p.uni) miss.add('F'); }
-  if (b){ p.be = b.si; given.push(gq('β', b, 'угол между силой и горизонтом')); } else p.be = 0;
-  if (mu){ p.mu = mu.val; given.push({s:'μ', v:mu.str, d:'коэффициент трения'}); } else { p.mu = 0; given.push({s:'μ', v:'0', d:noMu(lo)}); }
+  if (m){ p.m = m.si; given.push(gq('m', m, 'масса тела')); } else { p.m = 1; if (!Ft || !Nq) miss.add('m'); }
+  if (F){ p.F = F.si; given.push(gq('F', F, 'сила тяги')); } else { p.F = null; if (!p.uni && !Ft) miss.add('F'); }
+  if (b){ p.be = /^\s*(\S+\s+){0,3}\(?сверху\s+вниз|^\s*(\S+\s+){0,3}вниз/.test(b.after) ? -b.si : b.si; given.push(gq('β', b, 'угол между силой и горизонтом')); } else p.be = 0;
+  const mu2 = mu ? null : (q => { if (q) q.used = true; return q || null; })(Q.qs.find(q => !q.dim && !q.used && /коэффициент\S*\s+трени/.test(q.ctx.slice(-120)) && !/\d/.test(q.ctx.slice(q.ctx.search(/коэффициент\S*\s+трени\S*\s*[^.]*$/)))));
+  if (mu || mu2){ p.mu = (mu || mu2).val; given.push({s:'μ', v:(mu || mu2).str, d:'коэффициент трения'}); } else if (Fsd){ p.mu = Fsd.si / (p.m * Q.g); given.push(gq('F_max', Fsd, 'сила, нужная, чтобы сдвинуть тело')); } else { p.mu = 0; given.push({s:'μ', v:'0', d:noMu(lo)}); }
   if (p.uni) given.push({s:'v', v:'const', d:'движение равномерное'});
   given.push(gG(Q));
   return {p, given, miss};
  },
- targets:[[/ускорени/, 'a'], [/сил\S*\s+трени/, 'Ftr'], [/реакци|давлени|нормальн|давит/, 'N'], [/(как\S*|с какой)\s+сил|сил\S*\s+тяги|динамометр|сил\S*,?\s+(котор|необходим|нужн|надо)/, 'F']],
+ targets:[[/коэффициент/, 'mu'], [/ускорени/, 'a'], [/сил\S*\s+трени/, 'Ftr'], [/реакци|давлени|нормальн|давит/, 'N'], [/(как\S*|с какой)\s+сил|сил\S*\s+тяги|динамометр|сил\S*,?\s+(котор|необходим|нужн|надо)/, 'F'], [/масс/, 'm']],
  defT:p => p.uni ? 'F' : 'a',
  hint:'Разложите силу тяги на проекции и запишите второй закон Ньютона для осей x и y. Сила трения равна μN.',
  T:{
-  a:{s:'a', u:'м/с²', dim:'acc', d:'ускорение тела', uses:['m','F'], f:(p, g) => p.uni ? 0 : pullS(p, g).a, wrong:(p, g) => { const b = p.be * D2R; return [[p.F / p.m, 'Вы не учли силу трения'], [(p.F * Math.cos(b) - p.mu * p.m * g) / p.m, 'При тяге под углом N = mg − F·sin β, а не mg'], [(p.F - p.mu * p.m * g) / p.m, 'Ускорение создаёт только горизонтальная проекция силы F·cos β']]; }},
+  a:{s:'a', u:'м/с²', dim:'acc', d:'ускорение тела', uses:['m'], f:(p, g) => p.uni && p.F != null && p.F2 != null ? (p.F2 - p.F) / p.m : p.uni ? 0 : pullS(p, g).a, wrong:(p, g) => { const b = p.be * D2R; return [[p.F / p.m, 'Вы не учли силу трения'], [(p.F * Math.cos(b) - p.mu * p.m * g) / p.m, 'При тяге под углом N = mg − F·sin β, а не mg'], [(p.F - p.mu * p.m * g) / p.m, 'Ускорение создаёт только горизонтальная проекция силы F·cos β']]; }},
   Ftr:{s:'F_тр', u:'Н', dim:'F', d:'сила трения', uses:['m'], f:(p, g) => pullS(p, g).Ftr, wrong:(p, g) => [[p.mu * p.m * g, 'При тяге под углом N ≠ mg — вертикальная проекция силы уменьшает давление на опору']]},
   N:{s:'N', u:'Н', dim:'F', d:'сила реакции опоры', uses:['m'], f:(p, g) => pullS(p, g).N, wrong:(p, g) => [[p.m * g, 'Вертикальная проекция силы тяги F·sin β уменьшает N']]},
+  mu:{s:'μ', u:'', dim:null, d:'коэффициент трения', uses:[], f:(p, g) => p.Ftr != null ? p.Ftr / (p.Nq ?? p.m * g) : p.uni && p.F != null ? p.F * Math.cos(p.be * D2R) / (p.m * g - p.F * Math.sin(p.be * D2R)) : null, wrong:(p, g) => [[p.Ftr != null ? p.Ftr / p.m : NaN, 'Коэффициент трения μ = F_тр / N, где N = mg — не забудьте g']]},
+  m:{s:'m', u:'кг', dim:'m', d:'масса', uses:[], f:(p, g) => p.uni && p.F != null && p.mu ? p.F / (p.mu * g) : null},
   F:{s:'F', u:'Н', dim:'F', d:'сила тяги', uses:['m'], f:(p, g) => p.uni ? pullS(p, g).F : null, wrong:(p, g) => [[p.mu * p.m * g, 'Сила направлена под углом: по горизонтали работает только F·cos β, и она же уменьшает N']]},
  },
  scene(p, key, g){
@@ -274,6 +311,7 @@ def({id:'pull', name:'Тело тянут по горизонтали',
    notes:[b ? 'Включите «Проекции»: сила тяги раскладывается на F·cos β и F·sin β' : 'Сила тяги направлена горизонтально', b ? 'Сравните длины N и mg — они не равны' : 'Сила трения направлена против движения', p.uni ? 'Скорость постоянна — значит, ускорение равно нулю' : 'Ускорение направлено туда же, куда равнодействующая']};
  }});
 
+/* ---------- table and pulley ---------- */
 function tabS(p, g){
   const drive = p.m2 * g - p.mu * p.m1 * g;
   if (drive <= 1e-12) return {a:0, T:p.m2 * g, Ftr:p.m2 * g, rest:true, t:null, v:0};
@@ -328,6 +366,7 @@ def({id:'table', name:'Брусок на столе и груз',
    notes:['Нить нерастяжима: тела проходят одинаковые пути за одно время', 'Сравните длины стрелок m_2g и T у висящего груза', p.mu > 0 ? 'Трение действует только на тело на столе' : 'Сила N уравновешивает m_1g — по вертикали брусок не движется']};
  }});
 
+/* ---------- Atwood machine ---------- */
 const atS = (p, g) => { const a = g * Math.abs(p.m1 - p.m2) / (p.m1 + p.m2), T = 2 * p.m1 * p.m2 * g / (p.m1 + p.m2); let t = null, v = null; if (p.L && a){ t = Math.sqrt(2 * p.L / a); v = a * t; } return {a, T, F:2 * T, t, v}; };
 def({id:'atwood', name:'Два груза через блок',
  seeds:['Через неподвижный блок перекинута нить, к концам которой подвешены грузы массами 2 кг и 3 кг. Найдите ускорение грузов.',
@@ -371,6 +410,7 @@ def({id:'atwood', name:'Два груза через блок',
    notes:[d ? 'Тяжёлый груз опускается, лёгкий поднимается — с одинаковым по модулю ускорением' : 'Массы равны — грузы в равновесии', 'Натяжение одинаково по всей нити: блок и нить невесомы', 'Сравните стрелки T и mg у каждого груза']};
  }});
 
+/* ---------- collision ---------- */
 function colS(p){
   const v2s = p.opp ? -p.v2 : p.v2, M = p.m1 + p.m2, u = (p.m1 * p.v1 + p.m2 * v2s) / M;
   const E0 = p.m1 * p.v1 ** 2 / 2 + p.m2 * p.v2 ** 2 / 2;
@@ -389,8 +429,12 @@ def({id:'collision', name:'Удар и импульс',
   if (a){ p.m1 = a.si; given.push(gq('m_1', a, 'первое тело')); } else { p.m1 = 1; miss.add('m1'); given.push(gx('m_1', '1 кг')); }
   if (b){ p.m2 = b.si; given.push(gq('m_2', b, 'второе тело')); } else { p.m2 = 1; miss.add('m2'); given.push(gx('m_2', '1 кг')); }
   if (v1){ p.v1 = Math.abs(v1.si); given.push(gq('v_1', v1, 'скорость первого тела')); } else { p.v1 = 2; miss.add('v1'); given.push(gx('v_1', '2 м/с')); }
+  const same = /так\S*\s+же\s+(шар|тел|тележк|брус|пластилин|вагон|кубик|мяч)|одинаков\S*\s+(шар|тел|тележк|брус|мяч|вагон|кубик)/.test(lo);
+  if (!b && same && a){ p.m2 = p.m1; miss.delete('m2'); given.splice(1, 1, {s:'m_2', v:a.str, d:'второе тело такое же'}); }
+  if (!v2 && v1 && /так\S*\s+же\s+(по модулю\s+)?скорост|одинаков\S*\s+(по модулю\s+)?скорост/.test(lo)){ p.v2 = Math.abs(v1.si); given.push({s:'v_2', v:v1.str, d:'такая же по модулю скорость'}); } else
   if (v2){ p.v2 = Math.abs(v2.si); given.push(gq('v_2', v2, p.opp ? 'скорость второго, навстречу' : 'скорость второго тела')); } else { p.v2 = 0; given.push({s:'v_2', v:'0', d:'второе тело покоится'}); }
   given.push({s:'', v:p.el ? 'упругий удар' : 'неупругий удар', d:p.el ? 'тела разлетаются' : 'тела движутся вместе'});
+  if (Q.qs.some(q => q.dim === 'time')) miss.add('time');
   return {p, given, miss};
  },
  targets:[[/количеств\S*\s+теплот|выделил|потер|перешл\S*\s+во внутренн|механическ\S*\s+энерги/, 'Q'], [/импульс/, 'P'], [/кинетическ/, 'E'], [/скорост/, 'u']],
@@ -399,7 +443,7 @@ def({id:'collision', name:'Удар и импульс',
  T:{
   u:{s:'u', u:'м/с', dim:'vel', d:'скорость после удара', uses:['m1','m2','v1'], f:(p, g, Q) => { const r = colS(p); return Math.abs(p.el ? (/втор|покоивш|покоящ|неподвижн/.test(Q.question) ? r.w2 : r.w1) : r.u); }, wrong:p => [[p.m1 * p.v1 / p.m2, 'После удара движутся оба тела — масса m_1 + m_2'], [(p.m1 * p.v1 + p.m2 * p.v2) / (p.m1 + p.m2), 'Тела движутся навстречу — у проекций скоростей разные знаки'], [(p.v1 + p.v2) / 2, 'Среднее значение не подходит — используйте закон сохранения импульса']]},
   Q:{s:'Q', u:'Дж', dim:'E', d:'выделившееся количество теплоты', uses:['m1','m2','v1'], f:p => colS(p).Q, wrong:p => { const r = colS(p); return [[r.E0, 'Не вся энергия переходит в тепло — после удара тела продолжают двигаться'], [(p.m1 + p.m2) * r.u ** 2 / 2, 'Тепло — это разность энергий до и после удара']]; }},
-  P:{s:'p', u:'кг·м/с', dim:null, d:'импульс системы', uses:['m1','m2','v1'], f:p => colS(p).P, wrong:p => [[p.m1 * p.v1 + p.m2 * p.v2, 'Импульс — вектор: при движении навстречу проекции вычитаются']]},
+  P:{s:'p', u:'кг·м/с', dim:'mom', d:'импульс системы', uses:['m1','m2','v1'], f:p => colS(p).P, wrong:p => [[p.m1 * p.v1 + p.m2 * p.v2, 'Импульс — вектор: при движении навстречу проекции вычитаются']]},
   E:{s:'E_к', u:'Дж', dim:'E', d:'кинетическая энергия после удара', uses:['m1','m2','v1'], f:p => { const r = colS(p); return p.el ? r.E0 : (p.m1 + p.m2) * r.u ** 2 / 2; }},
  },
  scene(p){
@@ -418,6 +462,336 @@ def({id:'collision', name:'Удар и импульс',
    notes:['Сравните стрелки скоростей до и после удара', p.el ? 'При упругом ударе сохраняются и импульс, и энергия' : 'После неупругого удара тела движутся как одно целое', p.opp ? 'Тела движутся навстречу — их импульсы частично «гасят» друг друга' : 'Второе тело до удара покоилось или двигалось в ту же сторону']};
  }});
 
+/* ---------- momentum of bodies: p = mv, comparing two bodies, change of momentum ---------- */
+const ADJ = /(ого|его|ой|ей|ых|их|ый|ий|ая|яя|ое|ее|ую|юю|ым|им)$/;
+const noun5 = g => { const ws = String(g || '').trim().split(/\s+/).filter(w => /^[а-я]+$/.test(w)); const w = ws.filter(w => !ADJ.test(w)).pop() || ws.pop() || ''; return w ? stem(w).slice(0, 5) : ''; };
+const REL = [
+ [/отношени\S*\s+(?:величин\S*\s+|модул\S*\s+)?импульс\S*\s+(.{2,40}?)\s+к\s+(?:величин\S*\s+|модул\S*\s+)?импульс\S*\s+(.{2,40}?)(?=\s+равн|\s*[,.?=(]|\s+p_|\s+больш|\s*$)/, 'R'],
+ [/импульс\S*\s+(.{2,40}?)\s+больше\s+импульс\S*\s+(.{2,40}?)(?=\s+на\s|\s+в\s|\s*[?,.]|\s*$)/, 'cmp'],
+ [/отношени\S*\s+скорост\S*\s+(.{2,40}?)\s+к\s+скорост\S*\s+(.{2,40}?)(?=\s+равн|\s*[,.?=(]|\s*$)/, 'rv'],
+ [/отношени\S*\s+масс\S*\s+(.{2,40}?)\s+к\s+масс\S*\s+(.{2,40}?)(?=\s+равн|\s*[,.?=(]|\s+m_|\s*$)/, 'rm'],
+];
+function momS(p, g){
+  const k = Object.assign({}, p.k), set = (n, v) => { if (k[n] == null && v != null && Number.isFinite(v)) { k[n] = v; return true; } return false; };
+  for (let i = 0; i < 6; i++){
+    for (const s of ['A', 'B']){ const m = k['m' + s], v = k['v' + s], q = k['p' + s], E = k['E' + s];
+      if (m != null && v != null) set('p' + s, m * v); if (q != null && m) set('v' + s, q / m); if (q != null && v) set('m' + s, q / v);
+      if (E != null && m) set('p' + s, Math.sqrt(2 * m * E)); if (E != null && q) { set('v' + s, 2 * E / q); set('m' + s, q * q / (2 * E)); } if (k['p' + s] != null && m) set('E' + s, k['p' + s] ** 2 / (2 * m)); }
+    const {pA, pB, mA, mB, vA, vB, R, D, rm, rv} = k;
+    if (pA != null && pB != null){ set('R', pA / pB); set('D', pA - pB); }
+    if (R != null){ if (pB != null) set('pA', R * pB); if (pA != null) set('pB', pA / R); }
+    if (D != null){ if (pB != null) set('pA', pB + D); if (pA != null) set('pB', pA - D); }
+    if (mA != null && mB != null) set('rm', mA / mB); if (vA != null && vB != null) set('rv', vA / vB);
+    if (rm != null && rv != null) set('R', rm * rv); if (R != null && rm != null) set('rv', R / rm); if (R != null && rv != null) set('rm', R / rv);
+    if (rm != null){ if (mB != null) set('mA', rm * mB); if (mA != null) set('mB', mA / rm); }
+    if (rv != null){ if (vB != null) set('vA', rv * vB); if (vA != null) set('vB', vA / rv); }
+  }
+  // change of momentum of one body
+  if (p.ch){ const c = p.ch, m = k.mA; let v1 = c.v1, v2 = c.v2;
+    if (c.H1 != null) v1 = Math.sqrt(2 * g * c.H1); if (c.H2 != null) v2 = Math.sqrt(2 * g * c.H2);
+    if (c.E1 != null && m) v1 = Math.sqrt(2 * c.E1 / m); if (c.E2 != null && m) v2 = Math.sqrt(2 * c.E2 / m);
+    if (v2 == null) v2 = c.stop ? 0 : c.rev ? v1 : null;
+    if (m != null && v1 != null && v2 != null){ const ang = c.ang != null ? c.ang * D2R : null;
+      k.dp = ang != null ? 2 * m * v1 * (c.normal ? Math.cos(ang) : Math.sin(ang)) : m * (c.rev ? v1 + v2 : Math.abs(v2 - v1)); }
+    if (c.half && m != null && c.v != null) k.dp = 2 * m * c.v; if (c.quarter && m != null && c.v != null) k.dp = Math.SQRT2 * m * c.v;
+  }
+  if (p.sys){ const [a, b] = p.sys.ps || [k.pA, k.pB]; if (a != null && b != null) k.ps = p.sys.perp ? Math.hypot(a, b) : p.sys.opp ? Math.abs(a - b) : a + b; }
+  return k;
+}
+def({id:'momentum', name:'Импульс тела',
+ seeds:['Танк движется со скоростью 18 км/ч, а грузовик — со скоростью 72 км/ч. Масса танка 36 т. Отношение импульса танка к импульсу грузовика равно 2,25. Чему равна масса грузовика?',
+  'Легковой автомобиль и грузовик движутся со скоростями 108 км/ч и 54 км/ч. Во сколько раз импульс грузовика больше импульса легкового автомобиля? На сколько импульс грузовика больше?',
+  'Брусок массой 4 кг скользит со скоростью 5 м/с. Каков импульс бруска? Модуль импульса частицы равен 10 кг·м/с, а её кинетическая энергия 25 Дж.',
+  'Шарик падает без начальной скорости с высоты 5 м на пол и после отскока поднимается на высоту H/4. Найдите модуль изменения импульса шарика при ударе о пол.',
+  'Мяч упруго ударяется о стенку и отскакивает с той же по модулю скоростью. Чему равно изменение импульса мяча? Отношение массы к массе, отношение скоростей, импульс системы двух тел.',
+  'Перед столкновением два мяча движутся взаимно перпендикулярно с импульсами 3 кг·м/с и 4 кг·м/с. Чему равен модуль импульса системы мячей?',
+  'Тело массой 2 кг имеет кинетическую энергию 400 Дж, затем его кинетическая энергия увеличилась до 900 Дж. На какую величину изменился модуль импульса? Модуль импульса частицы и её кинетическая энергия.'],
+ read(Q){
+  const lo = Q.lo, p = {k:{}}, given = [], miss = new Set(), qs = Q.qs, k = p.k;
+  // two bodies named in a relation phrase
+  let ents = null;
+  for (const [re, kind] of REL){ const m = lo.match(re); if (m){ const a = noun5(m[1]), b = noun5(m[2]); if (a && b && a !== b){ ents = ents || [a, b]; p.rel = p.rel || kind; } } }
+  if (ents){ const pos = e => lo.indexOf(e); p.order = ents.slice().sort((a, b) => pos(a) - pos(b)); }
+  const plural = /масс(ами|ы)\s+\d|скорост(ями|и)\s+\d|(два|две|двух)\s+(\S+\s+)?(шар|тел|бруск|автомоб|тележк|шайб|мяч|частиц)/.test(lo);
+  const entOf = q => { if (!ents){ if (!plural) return 'A'; return qs.filter(x => x.dim === q.dim).indexOf(q) === 1 ? 'B' : 'A'; } const ix = (q.ctx.match(/[_ ](\d)\)?\s*=?\s*$/) || [])[1]; if (ix === '1' || ix === '2') return ents.indexOf(p.order[+ix - 1]) === 0 ? 'A' : 'B'; const c = q.ctx.slice(-70), ia = c.lastIndexOf(ents[0]), ib = c.lastIndexOf(ents[1]); if (ia < 0 && ib < 0){ const sb = Q.lo.slice(0, q.st), sp = sb.slice(Math.max(sb.lastIndexOf('. '), sb.lastIndexOf('? '), sb.lastIndexOf('! ')) + 1), sa = sp.lastIndexOf(ents[0]), sB = sp.lastIndexOf(ents[1]); if (sa >= 0 || sB >= 0) return sB > sa ? 'B' : 'A'; const ai = q.after.indexOf(ents[0]), bi = q.after.indexOf(ents[1]); return bi >= 0 && (ai < 0 || bi < ai) ? 'B' : 'A'; } return ib > ia ? 'B' : 'A'; };
+  const ratio = re => { const q = qs.find(q => !q.dim && !q.used && re.test(q.ctx.slice(-30))); if (q) q.used = true; return q; };
+  const rm = ratio(/m_?1\)?\s*\/\s*\(?m_?2\)?\s*=\s*$/), rv = ratio(/v_?1\)?\s*\/\s*\(?v_?2\)?\s*=\s*$/), rp = ratio(/p_?1\)?\s*\/\s*\(?p_?2\)?\s*=\s*$/);
+  if (rm){ k.rm = rm.val; given.push({s:'m_1/m_2', v:rm.str, d:'отношение масс'}); } if (rv){ k.rv = rv.val; given.push({s:'v_1/v_2', v:rv.str, d:'отношение скоростей'}); } if (rp){ k.R = rp.val; given.push({s:'p_1/p_2', v:rp.str, d:'отношение импульсов'}); }
+  if (rm || rv || rp) p.rel = p.rel || 'R';
+  for (const q of qs.filter(q => q.dim === 'm' && !q.used)){ q.used = true; const e = entOf(q); if (k['m' + e] == null){ k['m' + e] = q.si; given.push(gq('m_' + (e === 'A' ? 1 : 2), q, 'масса ' + (e === 'A' ? 'первого' : 'второго') + ' тела')); } }
+  const ch = /изменени\S*\s+(модул\S*\s+)?импульс|импульс\S*\s+(мяч|шар|тел|частиц)?\S*\s*измени|изменил\S*.{0,50}импульс/.test(Q.question) || /отскок|отскакив|отража|отлета/.test(lo);
+  if (ch){
+    const c = p.ch = {rev:/отскок|отскоч|отскакив|отража|отлета|упруго|противоположн|обратн/.test(lo), stop:/останов|прилип|застрял/.test(lo)};
+    const vs = qs.filter(q => q.dim === 'vel' && !q.used); vs.forEach(q => q.used = true);
+    if (vs[0]){ c.v1 = vs[0].si; c.v = vs[0].si; given.push(gq('v_1', vs[0], 'скорость до')); } if (vs[1]){ c.v2 = vs[1].si; given.push(gq('v_2', vs[1], 'скорость после')); }
+    const hs = qs.filter(q => q.dim === 'len' && !q.used && /высот|с высот/.test(q.ctx.slice(-30))); hs.forEach(q => q.used = true);
+    if (hs[0]){ c.H1 = hs[0].si; given.push(gq('H', hs[0], 'высота падения')); }
+    if (hs[1]){ c.H2 = hs[1].si; given.push(gq('h', hs[1], 'высота подъёма после отскока')); } else { const r = lo.match(/высот\S*\s+h\s*\/\s*(\d+)/i) || lo.match(/высот\S*\s+[hн]\s*\/\s*(\d+)/); if (r && c.H1 != null){ c.H2 = c.H1 / +r[1]; given.push({s:'h', v:'H/' + r[1], d:'высота подъёма после отскока'}); } }
+    const Es = qs.filter(q => q.dim === 'E' && !q.used); Es.forEach(q => q.used = true); if (Es[0]){ c.E1 = Es[0].si; given.push(gq('E_1', Es[0], 'кинетическая энергия до')); } if (Es[1]){ c.E2 = Es[1].si; given.push(gq('E_2', Es[1], 'кинетическая энергия после')); c.rev = false; }
+    const a = qs.find(q => q.dim === 'ang' && !q.used); if (a){ a.used = true; c.ang = a.si; c.normal = /нормал|перпендикуляр|вертикал/.test(a.ctx + a.after) && !/к стен|к плоскост|к поверхност|к горизонт/.test(a.after); given.push(gq('α', a, c.normal ? 'угол с нормалью' : 'угол с поверхностью')); }
+    c.half = /половин\S*\s+(окружност|оборот|период)|пол-?оборот/.test(lo); c.quarter = /четверт/.test(lo);
+    if (c.E1 == null && c.H1 == null && c.v1 == null) miss.add('v');
+  } else {
+    for (const q of qs.filter(q => q.dim === 'vel' && !q.used)){ q.used = true; const e = entOf(q); if (k['v' + e] == null){ k['v' + e] = q.si; given.push(gq('v_' + (e === 'A' ? 1 : 2), q, 'скорость ' + (e === 'A' ? 'первого' : 'второго') + ' тела')); } }
+    for (const q of qs.filter(q => q.dim === 'E' && !q.used)){ q.used = true; k.EA = q.si; given.push(gq('E_к', q, 'кинетическая энергия')); }
+  }
+  const moms = qs.filter(q => q.dim === 'mom' && !q.used);
+  if (/перпендикуляр|под прямым углом|навстречу|противоположн|систем/.test(lo) && moms.length >= 2 && !ents){ moms.forEach(q => q.used = true); p.sys = {ps:[moms[0].si, moms[1].si], perp:/перпендикуляр|прямым углом/.test(lo), opp:/навстречу|противоположн/.test(lo)}; given.push(gq('p_1', moms[0], 'импульс первого тела'), gq('p_2', moms[1], 'импульс второго тела')); }
+  else for (const q of moms){ q.used = true; if (p.rel === 'cmp' && /на\s*$/.test(q.ctx)){ k.D = q.si; given.push(gq('Δp', q, 'на сколько один импульс больше другого')); } else { const e = entOf(q); if (k['p' + e] == null){ k['p' + e] = q.si; given.push(gq('p_' + (e === 'A' ? 1 : 2), q, 'импульс ' + (e === 'A' ? 'первого' : 'второго') + ' тела')); } } }
+  if (!p.sys && /перпендикуляр|под прямым углом|навстречу|противоположн/.test(lo) && /систем/.test(Q.question)){ p.sys = {ps:null, perp:/перпендикуляр|прямым углом/.test(lo), opp:/навстречу|противоположн/.test(lo)}; given.push({s:'', v:p.sys.perp ? 'под прямым углом' : 'навстречу', d:'как направлены скорости'}); }
+  if (Q.qs.some(q => q.dim === 'time') && /сил/.test(Q.question)) miss.add('F');
+  if (p.rel && k.R == null){ const r = qs.find(q => !q.dim && !q.used && (/равн\S*\s*$|=\s*$/.test(q.ctx.slice(-20)) || /^\s*раз/.test(q.after))); if (r){ r.used = true; k.R = r.val; given.push({s:'p_1/p_2', v:r.str, d:'отношение импульсов'}); } }
+  p.ents = ents;
+  // which body the question is about
+  const qe = s => { if (!ents) return 'A'; const ia = Q.question.lastIndexOf(ents[0]), ib = Q.question.lastIndexOf(ents[1]); return ib > ia ? 'B' : 'A'; };
+  p.qe = (() => { if (!ents) return 'A'; const q = Q.qmain || Q.question, ia = q.lastIndexOf(ents[0]), ib = q.lastIndexOf(ents[1]); return ia < 0 && ib < 0 ? qe() : ib > ia ? 'B' : 'A'; })();
+  if (!/импульс/.test(lo) && !Q.qs.some(q => q.dim === 'vel' || q.dim === 'mom' || q.dim === 'E')) miss.add('v');
+  if (!/импульс|масс|кг|(?<![а-я])г(?![а-я])|(?<![а-я])т(?![а-я])|тонн/.test(lo)) miss.add('mass');
+  if (ents && (/во сколько раз|отношени/.test(Q.qmain || Q.question))){ const mm = (Q.qmain || Q.question).match(/(импульс|скорост|масс)\S*\s+(.{2,40}?)\s+(к|больше)\s/); if (mm){ const e1 = noun5(mm[2]); p.flip = !!e1 && e1 === ents[1]; } }
+  return {p, given, miss};
+ },
+ targets:[[/во сколько раз|отношени/, 'ratio'], [/изменени\S*\s+(модул\S*\s+)?импульс|изменил\S*.{0,50}импульс|импульс\S*\s+измени/, 'dp'], [/на сколько/, 'D'], [/импульс\S*\s+систем|суммарн\S*\s+импульс|импульс\S*\s+(двух|системы)/, 'ps'], [/кинетическ/, 'E'], [/масс/, 'm'], [/скорост/, 'v'], [/импульс/, 'p']],
+ defT:p => p.ch ? 'dp' : p.sys ? 'ps' : 'p',
+ hint:'Импульс — это p = mv. Запишите импульс каждого тела через его массу и скорость и сравните.',
+ T:{
+  p:{s:'p', u:'кг·м/с', dim:'mom', d:'импульс тела', uses:[], f:(p, g) => momS(p, g)['p' + p.qe], wrong:(p, g) => { const k = momS(p, g), e = p.qe; return [[(k['m' + e] || 0) * (k['v' + e] || 0) * 3.6, 'Скорость нужно перевести в м/с: 1 км/ч = 1/3,6 м/с'], [(k['m' + e] || 0) * (k['v' + e] || 0) ** 2 / 2, 'Это кинетическая энергия; импульс p = mv']]; }},
+  m:{s:'m', u:'кг', dim:'m', d:'масса', uses:[], f:(p, g) => momS(p, g)['m' + p.qe], wrong:(p, g) => { const k = momS(p, g), o = p.qe === 'A' ? 'B' : 'A'; return [[k['m' + o] && k.R ? k['m' + o] * k.R : NaN, 'Сравниваются импульсы, а не массы: учтите и скорости тел']]; }},
+  v:{s:'v', u:'м/с', dim:'vel', d:'скорость', uses:[], f:(p, g) => momS(p, g)['v' + p.qe]},
+  ratio:{s:'p_1/p_2', u:'', dim:null, d:'отношение', uses:[], f:(p, g, Q) => { const k = momS(p, g), q = Q.qmain || Q.question, sp = /скорост/.test(q), ms = /масс/.test(q) && !/импульс/.test(q.replace(/отношени\S*\s+импульс[^,.?]*/, '')); let r = sp ? k.rv : ms ? k.rm : k.R; if (r != null && p.flip) r = 1 / r; return r; }, wrong:(p, g) => { const k = momS(p, g); return [[k.R ? 1 / k.R : NaN, 'Отношение перевёрнуто: проверьте, что в числителе, а что в знаменателе'], [k.rm, 'Импульс зависит и от массы, и от скорости']]; }},
+  D:{s:'Δp', u:'кг·м/с', dim:'mom', d:'разность импульсов', uses:[], f:(p, g) => { const k = momS(p, g); return k.D != null ? Math.abs(k.D) : null; }, wrong:(p, g) => { const k = momS(p, g); return [[Math.abs((k.mA || 0) * (k.vA || 0) - (k.mB || 0) * (k.vB || 0)) * 3.6, 'Переведите скорости в м/с']]; }},
+  dp:{s:'Δp', u:'кг·м/с', dim:'mom', d:'модуль изменения импульса', uses:['v'], f:(p, g) => momS(p, g).dp, wrong:(p, g) => { const c = p.ch || {}, m = p.k.mA || 0, v1 = c.v1 || 0; return [[m * Math.abs((c.v2 ?? v1) - v1), 'Импульс — вектор: при отскоке скорость меняет направление, и Δp = m(v₁ + v₂)'], [0, 'Модуль скорости не изменился, но направление — да: импульс изменился']]; }},
+  ps:{s:'p', u:'кг·м/с', dim:'mom', d:'импульс системы', uses:[], f:(p, g) => momS(p, g).ps, wrong:p => { const [a, b] = p.sys ? p.sys.ps : [0, 0]; return [[a + b, 'Импульсы складываются как векторы, а не как числа']]; }},
+  E:{s:'E_к', u:'Дж', dim:'E', d:'кинетическая энергия', uses:[], f:(p, g) => momS(p, g)['E' + p.qe]},
+ },
+ scene(p, key, g){
+  const k = momS(p, g);
+  if (p.ch){
+    const c = p.ch, rev = c.rev || c.H2 != null, L1 = 1.8, v1 = c.v1 || (c.H1 != null ? Math.sqrt(2 * g * c.H1) : 1), v2 = c.v2 ?? (c.H2 != null ? Math.sqrt(2 * g * c.H2) : rev ? v1 : 0), L2 = L1 * (v2 / (v1 || 1));
+    const items = [{t:'ground', x1:-1, x2:6, y:0}, {t:'path', of:'b', grow:true}, {t:'ball', id:'b', x:2, y:6, r:0.35, c:'gold', label:'m'}, TX(8.6, 7.3, 'Δp = p₂ − p₁')];
+    const yTop2 = 0.35 + 5.65 * (v2 / v1) ** 2;
+    const motions = [{id:'b', t:[0, 1.6], type:'kin', v:[0, 0], a:[0, -2 * 5.65 / 1.6 ** 2]}];
+    if (v2 > 0) motions.push({id:'b', t:[1.6, 1.6 + 1.6 * v2 / v1], type:'kin', v:[0, 2 * 5.65 / 1.6 * v2 / v1], a:[0, -2 * 5.65 / 1.6 ** 2]});
+    const O = [8.6, 3.2];
+    return {title:rev ? 'Изменение импульса при отскоке' : 'Изменение импульса тела', items, motions, T:1.6 + 1.6 * v2 / v1 + 0.3, axes:[],
+     vectors:[V0({on:'b', k:'p', s:'p', live:'v', len:1.6, d:'Импульс мяча — направлен как скорость'}),
+      V0({at:O, k:'p', s:'p_1', angle:-90, len:L1, d:'Импульс до удара (вниз)', px:'', py:'−mv_1'}), V0({at:O, k:'p', s:'p_2', angle:90, len:L2, d:'Импульс после удара (вверх)', px:'', py:'mv_2'}),
+      V0({at:[O[0] + 0.25, O[1] - L1], k:'F', kn:'изменение импульса', s:'Δp', angle:90, len:L1 + L2, d:'Изменение импульса Δp = p₂ − p₁ — направлено вверх, от пола', px:'', py:'m(v_1 + v_2)'})],
+     notes:['Импульс — вектор: при отскоке он меняет направление', 'Изменение импульса Δp = p₂ − p₁: посмотрите на треугольник справа', 'Δp направлено туда же, куда сила со стороны пола']};
+  }
+  if (p.sys){
+    const ks = momS(p, g), [a, b] = p.sys.ps || [ks.pA ?? 1, ks.pB ?? 1], mx = Math.max(a, b, 1e-9), A = 2.6 * a / mx, Bv = 2.6 * b / mx, O = [2, 1.5], bAng = p.sys.perp ? 90 : p.sys.opp ? 180 : 0;
+    const ex = O[0] + A + Bv * Math.cos(bAng * D2R), ey = O[1] + Bv * Math.sin(bAng * D2R), R = Math.hypot(ex - O[0], ey - O[1]);
+    const par = !!p.sys.perp, its = [{t:'dot', x:O[0], y:O[1]}]; if (par) its.push({t:'line', dash:true, pts:[[O[0] + A, O[1]], [ex, ey]]}, {t:'line', dash:true, pts:[[O[0], O[1] + Bv], [ex, ey]]});
+    return {title:'Импульс системы тел', items:its, motions:[], T:0, axes:[],
+     vectors:[V0({at:O, k:'p', s:'p_1', angle:0, len:A, d:'Импульс первого тела'}), V0({at:par ? O : [O[0] + A, O[1]], k:'p', s:'p_2', angle:bAng, len:Bv, d:'Импульс второго тела'}), V0({at:O, k:'F', kn:'импульс системы', s:'p', angle:Math.atan2(ey - O[1], ex - O[0]) / D2R, len:R, d:'Импульс системы — векторная сумма p = p₁ + p₂'})],
+     notes:['Импульс системы равен векторной сумме импульсов тел', p.sys.perp ? 'Векторы перпендикулярны — сумма строится по правилу параллелограмма, модуль — по теореме Пифагора' : p.sys.opp ? 'Векторы противоположны — модули вычитаются' : 'Векторы сонаправлены — модули складываются']};
+  }
+  const two = !!p.ents, mA = k.mA ?? 1, mB = k.mB ?? 1, vA = k.vA ?? 1, vB = k.vB ?? (two ? 1 : 0), pA = k.pA ?? mA * vA, pB = k.pB ?? mB * vB;
+  const mxv = Math.max(vA, vB, 1e-9), mxp = Math.max(pA, pB, 1e-9), sA = 0.8 + 0.8 * Math.cbrt(mA / Math.max(mA, mB)), sB = 0.8 + 0.8 * Math.cbrt(mB / Math.max(mA, mB));
+  const items = [{t:'ground', x1:-1, x2:13, y:0}, {t:'box', id:'A', x:1.5, y:sA / 2, w:sA * 1.4, h:sA, c:'blue', label:'m_1'}], motions = [{id:'A', t:[0, 3], type:'kin', v:[3.2 * vA / mxv, 0], a:[0, 0]}];
+  const vec = [V0({on:'A', off:[0, sA / 2 + 0.5], k:'v', s:'v_1', angle:0, len:1.6 * vA / mxv, d:'Скорость первого тела'}), V0({on:'A', off:[0, sA / 2 + 1.1], k:'p', s:'p_1', angle:0, len:2.4 * pA / mxp, d:'Импульс первого тела p₁ = m₁v₁ — сонаправлен со скоростью'})];
+  if (two){ items.push({t:'ground', x1:-1, x2:13, y:-3.2}, {t:'box', id:'B', x:1.5, y:-3.2 + sB / 2, w:sB * 1.4, h:sB, c:'orange', label:'m_2'}); motions.push({id:'B', t:[0, 3], type:'kin', v:[3.2 * vB / mxv, 0], a:[0, 0]});
+   vec.push(V0({on:'B', off:[0, sB / 2 + 0.5], k:'v', s:'v_2', angle:0, len:1.6 * vB / mxv, d:'Скорость второго тела'}), V0({on:'B', off:[0, sB / 2 + 1.1], k:'p', s:'p_2', angle:0, len:2.4 * pB / mxp, d:'Импульс второго тела p₂ = m₂v₂'})); }
+  return {title:two ? 'Импульсы двух тел' : 'Импульс тела', items, motions, T:3.2, axes:[], vectors:vec,
+   notes:two ? ['Импульс зависит и от массы, и от скорости: p = mv', 'Сравните длины фиолетовых стрелок — это импульсы', 'Скорости в км/ч для отношения переводить не обязательно — они сокращаются'] : ['Импульс p = mv направлен так же, как скорость', 'Единица импульса — кг·м/с']};
+ }});
+
+/* ---------- impulse of force: F·Δt = Δp ---------- */
+function impS(p, g){
+  const k = Object.assign({}, p.k), s = p.dec ? -1 : 1, set = (n, v) => { if (k[n] == null && v != null && Number.isFinite(v)) k[n] = v; };
+  for (let i = 0; i < 6; i++){
+    if (k.F != null && k.t != null) set('dp', k.F * k.t); if (k.dp != null && k.t) set('F', k.dp / k.t); if (k.dp != null && k.F) set('t', k.dp / k.F);
+    if (k.p0 != null && k.p1 != null) set('dp', Math.abs(k.p1 - k.p0)); if (k.p0 != null && k.dp != null) set('p1', k.p0 + s * k.dp); if (k.p1 != null && k.dp != null) set('p0', k.p1 - s * k.dp);
+    if (k.m != null && k.v0 != null) set('p0', k.m * k.v0); if (k.m != null && k.v1 != null) set('p1', k.m * k.v1); if (k.m && k.p0 != null) set('v0', k.p0 / k.m); if (k.m && k.p1 != null) set('v1', k.p1 / k.m);
+    if (k.m != null && k.dv != null) set('dp', k.m * k.dv); if (k.m && k.dp != null) set('dv', k.dp / k.m); if (k.dv && k.dp != null) set('m', k.dp / k.dv);
+    if (p.fall){ if (k.m != null) set('F', k.m * g); if (k.dp != null && k.t) set('m', k.dp / (g * k.t)); }
+  }
+  if (k.p0 && k.p1 != null) k.ratio = k.p1 / k.p0;
+  return k;
+}
+def({id:'impulse', name:'Импульс силы',
+ seeds:['Тело движется по прямой. Под действием постоянной силы 2 Н за 3 с импульс тела увеличился и стал равен 15 кг·м/с. Каков первоначальный импульс тела?',
+  'Под действием постоянной силы 5 Н импульс тела уменьшился от 25 кг·м/с до 15 кг·м/с. Сколько секунд потребовалось на это?',
+  'Под действием постоянной силы за 10 с импульс тела изменился на 50 кг·м/с. Чему равен модуль силы? Второй закон Ньютона в импульсной форме.',
+  'Тело массой 3 кг движется со скоростью 4 м/с. Через какое время под действием силы 6 Н тело остановится? На сколько увеличится импульс тела за 5 с движения?',
+  'Шайба после удара клюшкой, длившегося 0,01 с, приобрела скорость 20 м/с. Найдите среднюю силу удара. Время удара, средняя сила, импульс силы F·Δt равен изменению импульса m·Δv.',
+  'Тело свободно падает без начальной скорости. Изменение модуля импульса тела за 2 с равно 10 кг·м/с. Чему равна масса тела? Проекция импульса тела изменяется по закону p_x = 2 + 4t. Найдите модуль силы.'],
+ read(Q){
+  const lo = Q.lo, p = {k:{}}, given = [], miss = new Set(), k = p.k, qs = Q.qs;
+  p.dec = /уменьш|тормоз|останов|против движени/.test(lo); p.fall = /свободно пада|падает без начальн/.test(lo);
+  const F = take(Q, 'F', null); if (F){ k.F = F.si; given.push(gq('F', F, 'постоянная сила')); }
+  const t = take(Q, 'time', null); if (t){ k.t = t.si; given.push(gq('Δt', t, 'время действия силы')); }
+  const m = take(Q, 'm', null); if (m){ k.m = m.si; given.push(gq('m', m, 'масса тела')); }
+  for (const q of qs.filter(q => q.dim === 'mom' && !q.used)){
+    q.used = true; const c = q.ctx.slice(-40), sent = lo.slice(lo.lastIndexOf('.', q.st - 1) + 1, q.st);
+    if ((/(на|изменил\S*)\s*$/.test(c) && !/до\s*$/.test(c)) || /изменени\S*[^.]*рав\S*\s*$/.test(sent)){ k.dp = q.si; given.push(gq('Δp', q, 'изменение импульса')); }
+    else if (/стал\S*\s*(рав\S*)?\s*$|\sдо\s*$/.test(c)){ k.p1 = q.si; given.push(gq('p', q, 'конечный импульс')); }
+    else if (/(\sот|начальн\S*.*равен|был\S*.*равен|имеет импульс)\s*$/.test(c) || (/начальн/.test(c) && k.p0 == null)){ k.p0 = q.si; given.push(gq('p_0', q, 'начальный импульс')); }
+    else if (/(до|стал\S*\s*равн\S*|стал\S*)\s*$/.test(c) || k.p0 != null){ k.p1 = q.si; given.push(gq('p', q, 'конечный импульс')); }
+    else { k.p0 = q.si; given.push(gq('p_0', q, 'импульс')); }
+  }
+  const pm = lo.match(/p_?x\s*=\s*(-?\s*\d+(?:[.,]\d+)?)\s*([+-])\s*(\d+(?:[.,]\d+)?)\s*·?\s*t/);
+  if (pm){ k.F = parseFloat(pm[3].replace(',', '.')); given.push({s:'p_x(t)', v:pm[0], d:'закон изменения импульса'}); }
+  const vs = qs.filter(q => q.dim === 'vel' && !q.used); vs.forEach(q => q.used = true);
+  for (const q of vs){ if (/измени|на\s*$/.test(q.ctx.slice(-25))){ k.dv = q.si; given.push(gq('Δv', q, 'изменение скорости')); } else if (k.v0 == null && /(приобр|набрал|разогна\S*\s+до|разгоня\S*\s+до)\S*\s+(\S+\s+){0,2}$/.test(q.ctx.slice(-30))){ k.v0 = 0; k.v1 = q.si; given.push({s:'v_0', v:'0', d:'тело покоилось'}, gq('v', q, 'конечная скорость')); } else if (k.v0 == null){ k.v0 = q.si; given.push(gq('v_0', q, 'начальная скорость')); } else { k.v1 = q.si; given.push(gq('v', q, 'конечная скорость')); } }
+  if (/(^|[\s(:])x\s*(\(\s*t\s*\))?\s*=\s*[-+\d.,\s]+t/.test(lo) && !/импульс|сил/.test(lo)) miss.add('eq');
+  if (/сдвину|стронуть/.test(lo)){ miss.add('static'); miss.add('static2'); }
+  if (/останов/.test(lo)){ k.v1 = 0; k.p1 = 0; p.dec = true; }
+  const r = qs.find(q => !q.dim && !q.used && /^\s*раз/.test(q.after)); if (r){ r.used = true; k.ratio = r.val; }
+  if (!/импульс|удар|толч|врем|за\s+(\S+\s+)?\d+(?:[.,]\d+)?\s*(с|мс|мин)|через\s+\d|в\s+течени|продолжительн|длительн|\d\s*(с|мс)(?![а-я])|t\s*=|скорост/.test(lo)){ miss.add('imp'); miss.add('imp2'); }
+  return {p, given, miss};
+ },
+ targets:[[/во сколько раз/, 'ratio'], [/первоначальн|начальн\S*\s+импульс|был\S*\s+(равен\s+)?импульс/, 'p0'], [/модул\S*\s+сил|какова\S*\s+сил|равен\S*\s+сил|сил\S*\s*\?|определите\s+модуль\s+этой\s+сил/, 'F'], [/скорост/, 'dv'], [/масс/, 'm'], [/стал\S*\s+(равен\s+)?импульс|станет\S*\s+(модуль\s+)?импульс|чему стал|каким станет/, 'p1'], [/на сколько|на какую величину|изменени\S*\s+(модул\S*\s+)?импульс|модул\S*\s+изменени/, 'dp'], [/врем|сколько секунд|за какое|через какое|потребуется|потребовалось/, 't'], [/сил/, 'F']],
+ defT:() => 'dp',
+ hint:'Второй закон Ньютона в импульсной форме: F·Δt = Δp = p₂ − p₁. Следите, увеличивается импульс или уменьшается.',
+ T:{
+  F:{s:'F', u:'Н', dim:'F', d:'сила', uses:[], f:(p, g) => impS(p, g).F, wrong:(p, g) => { const k = impS(p, g); return [[k.dp != null && k.t ? k.dp * k.t : NaN, 'F = Δp / Δt — делить, а не умножать'], [k.p1 && k.t ? k.p1 / k.t : NaN, 'Нужно изменение импульса, а не конечный импульс']]; }},
+  t:{s:'Δt', u:'с', dim:'time', d:'время действия силы', uses:[], f:(p, g) => impS(p, g).t, wrong:(p, g) => { const k = impS(p, g); return [[k.p1 && k.F ? k.p1 / k.F : NaN, 'Используйте изменение импульса Δp = p₂ − p₁']]; }},
+  dp:{s:'Δp', u:'кг·м/с', dim:'mom', d:'изменение импульса', uses:[], f:(p, g) => impS(p, g).dp, wrong:(p, g) => { const k = impS(p, g); return [[k.F != null && k.t ? k.F / k.t : NaN, 'Δp = F·Δt — умножить, а не делить'], [k.m && k.F != null && k.t ? k.F * k.t / k.m : NaN, 'Это изменение скорости; изменение импульса Δp = F·Δt']]; }},
+  p0:{s:'p_0', u:'кг·м/с', dim:'mom', d:'начальный импульс', uses:[], f:(p, g) => impS(p, g).p0, wrong:(p, g) => { const k = impS(p, g); return [[k.p1 != null && k.dp != null ? k.p1 + (p.dec ? -1 : 1) * k.dp : NaN, 'Импульс увеличился — значит, начальный был меньше конечного']]; }},
+  p1:{s:'p', u:'кг·м/с', dim:'mom', d:'конечный импульс', uses:[], f:(p, g) => impS(p, g).p1, wrong:(p, g) => { const k = impS(p, g); return [[k.p0 != null && k.dp != null ? k.p0 - (p.dec ? -1 : 1) * k.dp : NaN, 'Проверьте, увеличивается импульс или уменьшается']]; }},
+  dv:{s:'Δv', u:'м/с', dim:'vel', d:'изменение скорости', uses:[], f:(p, g) => impS(p, g).dv, wrong:(p, g) => { const k = impS(p, g); return [[k.F != null && k.t ? k.F * k.t : NaN, 'Это изменение импульса; скорость Δv = Δp / m']]; }},
+  m:{s:'m', u:'кг', dim:'m', d:'масса', uses:[], f:(p, g) => impS(p, g).m},
+  ratio:{s:'p/p_0', u:'', dim:null, d:'во сколько раз изменился импульс', uses:[], f:(p, g) => impS(p, g).ratio},
+ },
+ scene(p, key, g){
+  const k = impS(p, g), dec = p.dec, T1 = 2.6, v0d = k.p0 != null && k.p1 != null && Math.max(k.p0, k.p1) > 0 ? 3.2 * k.p0 / Math.max(k.p0, k.p1) : dec ? 3 : 0.6, v1d = k.p0 != null && k.p1 != null && Math.max(k.p0, k.p1) > 0 ? 3.2 * k.p1 / Math.max(k.p0, k.p1) : dec ? 0 : 3.2, a = (v1d - v0d) / T1;
+  return {title:'Импульс силы: F·Δt = Δp', T:T1 + 0.4, axes:[{at:[-0.6, 3.2], angle:0, len:1.3, x:'x', y:'y', d:'Ось x — вдоль движения тела.'}],
+   items:[{t:'ground', x1:-1, x2:14, y:0}, {t:'box', id:'b', x:1, y:0.6, w:1.6, h:1.2, c:'blue', label:'m'}, TX(7, 4.3, 'F·Δt = Δp = p − p₀')],
+   motions:[{id:'b', t:[0, T1], type:'kin', v:[v0d, 0], a:[a, 0]}],
+   vectors:[V0({on:'b', off:[dec ? -0.8 : 0.8, 0], k:'F', s:'F', angle:dec ? 180 : 0, len:1.4, when:[0, T1], d:dec ? 'Постоянная сила — против движения, импульс уменьшается' : 'Постоянная сила — по движению, импульс растёт', px:dec ? '−F' : 'F', py:'0'}),
+    V0({on:'b', off:[0, 1.2], k:'p', s:'p', live:'v', len:2.4, d:'Импульс тела p = mv — меняется под действием силы', px:'p', py:'0'})],
+   notes:['Сила действует время Δt и меняет импульс тела на F·Δt', dec ? 'Сила направлена против скорости — импульс уменьшается' : 'Сила направлена по скорости — импульс растёт', 'Следите за длиной фиолетовой стрелки — это импульс']};
+ }});
+
+/* ---------- recoil, jumps and explosions: momentum is conserved ---------- */
+const PROJ = /заряд|дроб|пул[ияюе]|пуля|снаряд|ядр|человек|мальчик|девочк|осколок|осколк|мешоч|кирпич|камен|граната|груз/;
+const BASE = /охотник|пушк|ружь|орудие|платформ|лодк|тележк|сан[иоейка]|вагон|ствол|винтовк|пистолет/;
+function recS(p, g){
+  const {m1, m2, v1, v0, u} = p, c = p.ang != null ? Math.cos(p.ang * D2R) : 1, M = (m1 ?? 0) + (m2 ?? 0);
+  const r = {};
+  if (p.join){ // a body lands on (or joins) the other: m1·v1x + m2·v0 = (m1 + m2)·u
+    if (m1 != null && m2 != null) r.u = (m1 * (v1 ?? 0) * c + m2 * (v0 ?? 0)) / (m1 + m2);
+    if (m1 != null && u != null && v1 != null && u) r.m2 = (m1 * (v1 * c - u) + 0) / (u - (v0 ?? 0));
+    if (m2 != null && u != null && v1 != null) r.m1 = m2 * (u - (v0 ?? 0)) / (v1 * c - u);
+    return r;
+  }
+  if (p.frag){ // explosion at the top: total M moving horizontally with v0, fragment m1 flies with v1 (vertical or along the line)
+    const Mt = p.Mt ?? M; if (Mt && m1 != null && v0 != null && v1 != null){ const m2r = Mt - m1; if (p.vert){ const vx = Mt * v0 / m2r, vy = m1 * v1 / m2r; r.v2 = Math.hypot(vx, vy); } else r.v2 = Math.abs((Mt * v0 - m1 * v1 * (p.back ? -1 : 1)) / m2r); }
+    return r;
+  }
+  const sv = p.back ? -1 : 1;
+  if (p.rel){ // projectile speed is given relative to the base: m1(urel − V) = m2·V
+    if (m1 != null && m2 != null && v1 != null) r.v2 = m1 * v1 * c / (m1 + m2);
+    if (m1 != null && u != null && v1 != null && u) r.m2 = m1 * (v1 * c - u) / u;
+    return r;
+  }
+  if (m1 != null && m2 != null && v1 != null) r.v2 = Math.abs(((m1 + m2) * (v0 ?? 0) - m1 * v1 * c * sv) / m2);
+  if (m1 != null && u != null && v1 != null && u) r.m2 = Math.abs(m1 * v1 * c / u);
+  if (m2 != null && u != null && v1 != null) r.m1 = Math.abs(m2 * u / (v1 * c));
+  if (m1 != null && m2 != null && u != null) r.v1 = Math.abs(m2 * u / (m1 * c));
+  return r;
+}
+def({id:'recoil', name:'Отдача, прыжок, разрыв',
+ seeds:['Охотник массой 60 кг, стоящий на гладком льду, стреляет из ружья в горизонтальном направлении. Масса заряда 0,03 кг, скорость дробинок 300 м/с. Какова скорость охотника после выстрела?',
+  'С неподвижной лодки массой 60 кг на берег прыгнул мальчик массой 40 кг со скоростью 1,2 м/с. Какую скорость приобрела лодка?',
+  'Мальчик массой 50 кг находится на тележке массой 50 кг, движущейся со скоростью 1 м/с. Каким станет модуль скорости тележки, если мальчик прыгнет с неё со скоростью 2 м/с в противоположном направлении?',
+  'Из неподвижной пушки массой 250 кг произведён выстрел. Снаряд массой 1,5 кг вылетел горизонтально со скоростью 180 м/с. Какую скорость приобрела пушка? Отдача орудия.',
+  'Снаряд разрывается в верхней точке траектории на два осколка. Скорость осколка после разрыва. На тележку сверху опускают мешок с песком. Человек прыгает на сани.'],
+ read(Q){
+  const lo = Q.lo, p = {}, given = [], miss = new Set(), qs = Q.qs;
+  p.join = /прыга\S*\s+на\s|запрыг\S*\s+на\s|вскакива\S*\s+на\s|вскочил\S*\s+на\s|на\s+(сани|тележк|санк|платформ)\S*.*(прыга|опуска|пада)|опускают|падает\s+на\s+тележк|насыпа|прилипа/.test(lo) && !/с\s+(неё|нее|тележк|лодк|санок)/.test(lo);
+  p.frag = /разрыва|разорва|осколк/.test(lo); p.rel = /относительно\s+(тележк|пушк|лодк|ствол|санок|платформ)/.test(lo);
+  p.back = /противоположн\S*\s+(первоначальн|направлени)|против\s+(движени|направлени)|назад/.test(lo) && !p.frag;
+  p.vert = /вертикально/.test(lo) && p.frag;
+  const ms = qs.filter(q => q.dim === 'm' && !q.used);
+  for (const q of ms){ q.used = true; const c = q.ctx.slice(-50).replace(/(без|кроме)\s+\S+|вместе\s+с\s+\S+/g, ''), ip = Math.max(...[...c.matchAll(new RegExp(PROJ.source, 'g'))].map(m => m.index), -1), ib = Math.max(...[...c.matchAll(new RegExp(BASE.source, 'g'))].map(m => m.index), -1);
+   if (p.frag && /снаряд|граната/.test(c.slice(-25))){ p.Mt = q.si; given.push(gq('M', q, 'масса снаряда')); continue; }
+   if (ip > ib && p.m1 == null){ p.m1 = q.si; given.push(gq('m_1', q, 'масса ' + (p.frag ? 'осколка' : 'вылетающего тела'))); } else if (p.m2 == null){ p.m2 = q.si; given.push(gq('m_2', q, 'масса ' + (p.join ? 'саней/тележки' : 'второго тела (пушки, лодки, тележки)'))); } else if (p.m1 == null){ p.m1 = q.si; given.push(gq('m_1', q, 'масса вылетающего тела')); } }
+  // masses given as a ratio
+  const rr = lo.match(/масс\S*,?\s+(?:которых\s+)?относятся\s+как\s+(\d+)\s*:\s*(\d+)/); if (rr && p.frag){ const a = +rr[1], b = +rr[2]; p.Mt = p.Mt ?? (a + b); p.m1 = p.Mt * Math.max(a, b) / (a + b); given.push({s:'m_1 : m_2', v:rr[1] + ' : ' + rr[2], d:'массы осколков'}); }
+  if (/двe|две\s+равные|на\s+две\s+равн/.test(lo) && p.frag && p.Mt != null && p.m1 == null) p.m1 = p.Mt / 2;
+  const kr = lo.match(/масс\S*\s+(\S+\s+){0,3}в\s+(\d+(?:[.,]\d+)?)\s+раз\S*\s+(меньше|больше)\s+(\S+\s+)?масс/);
+  if (kr && (p.m1 == null || p.m2 == null)){ const K = parseFloat(kr[2].replace(',', '.')), small = kr[3] === 'меньше'; if (p.m1 == null && p.m2 == null){ p.m2 = K; p.m1 = 1; if (!small) [p.m1, p.m2] = [K, 1]; } else if (p.m1 == null) p.m1 = small ? p.m2 / K : p.m2 * K; else p.m2 = small ? p.m1 * K : p.m1 / K; given.push({s:'m_1/m_2', v:(small ? '1/' : '') + kr[2], d:'отношение масс'}); }
+  const vs = qs.filter(q => q.dim === 'vel' && !q.used);
+  for (const q of vs){ q.used = true; const c = q.ctx.slice(-95);
+   if (p.v1 == null && !p.join && new RegExp(PROJ.source).test(c.slice(-45)) && !/(движущ|катит|летящ\S*\s+со|перед разрывом)/.test(c.slice(-45))){ p.v1 = q.si; given.push(gq('v_1', q, 'скорость вылетающего тела')); }
+   else if (p.frag && /осколок|осколк/.test(c.slice(-50)) && p.v1 == null){ p.v1 = q.si; given.push(gq('v_1', q, 'скорость осколка после разрыва')); }
+   else if (/(после|стал\S*|составил\S*|приобрел\S*|откатывается.*приобрета\S*|начинает двигаться)/.test(c) && !/вылет/.test(c.slice(-25))){ p.u = q.si; given.push(gq('u', q, 'скорость после взаимодействия')); }
+   else if (/(движущ|катит|движет|едет|по инерции|летящ\S*\s+со|летевш|перед разрывом|снаряда\s+непосредственно)/.test(c) && p.v0 == null && !/(дроб|вылет|прыг)/.test(c.slice(-20))){ p.v0 = q.si; given.push(gq('v_0', q, 'скорость системы до взаимодействия')); }
+   else if (p.v1 == null){ p.v1 = q.si; given.push(gq('v_1', q, 'скорость вылетающего тела')); }
+   else if (p.v0 == null){ p.v0 = q.si; given.push(gq('v_0', q, 'начальная скорость')); }
+   else { p.u = q.si; given.push(gq('u', q, 'скорость')); } }
+  const a = qs.find(q => q.dim === 'ang' && !q.used); if (a){ a.used = true; p.ang = a.si; given.push(gq('α', a, 'угол к горизонту')); }
+  if (p.m1 == null) miss.add('m1'); if (p.v1 == null && !p.join) miss.add('v1');
+  if (Q.qs.some(q => q.dim === 'time') && /сил/.test(Q.question)) miss.add('F');
+  given.push({s:'', v:'p = const', d:'импульс системы по горизонтали сохраняется'});
+  return {p, given, miss};
+ },
+ targets:[[/отношени\S*\s+(\(?v|скорост)/, 'rv'], [/масс/, 'm'], [/скорост\S*\s+(осколк|легк|втор|другого)/, 'v2'], [/скорост/, 'v']],
+ defT:() => 'v',
+ hint:'Импульс системы по горизонтали до взаимодействия равен импульсу после: (m₁ + m₂)v₀ = m₁v₁ + m₂v₂. Учитывайте знаки проекций.',
+ T:{
+  v:{s:'v', u:'м/с', dim:'vel', d:'скорость после взаимодействия', uses:['m1'], f:(p, g) => { const r = recS(p, g); return p.join ? r.u : r.v2 ?? r.v1; }, wrong:(p, g) => { const c = p.ang != null ? Math.cos(p.ang * D2R) : 1; return [[p.m1 && p.m2 && p.v1 ? p.m1 * p.v1 / p.m2 : NaN, c !== 1 ? 'Сохраняется только горизонтальная проекция импульса: v₁·cos α' : 'Тела двигались до взаимодействия — учтите начальный импульс системы'], [p.m1 && p.m2 && p.v1 ? p.m1 * p.v1 / (p.m1 + p.m2) : NaN, 'После выстрела (прыжка) тела движутся раздельно']]; }},
+  v2:{s:'v_2', u:'м/с', dim:'vel', d:'скорость второго тела (осколка)', uses:['m1'], f:(p, g) => recS(p, g).v2},
+  rv:{s:'v_1/v_2', u:'', dim:null, d:'отношение скоростей', uses:[], f:p => p.m1 != null && p.m2 != null ? p.m2 / (p.m1 * (p.ang != null ? Math.cos(p.ang * D2R) : 1)) : null},
+  m:{s:'m', u:'кг', dim:'m', d:'масса', uses:[], f:(p, g, Q) => { const r = recS(p, g); return /пушк|санок|саней|лодк|тележк|платформ|ствол/.test(Q.question) ? r.m2 : r.m1 ?? r.m2; }},
+ },
+ scene(p, key, g){
+  const r = recS(p, g), m1 = p.m1 ?? 1, m2 = p.m2 ?? 10, s1 = 0.35 + 0.5 * Math.min(1, Math.cbrt(m1 / Math.max(m1, m2))), s2 = 0.9 + 0.6 * Math.cbrt(m2 / Math.max(m1, m2));
+  const v1 = p.v1 ?? 1, v2 = p.join ? r.u ?? 0 : r.v2 ?? 0, mx = Math.max(Math.abs(v1), Math.abs(v2), Math.abs(p.v0 ?? 0), 1e-9), K = 3.4 / mx, ang = p.ang ?? 0, c = Math.cos(ang * D2R), sN = Math.sin(ang * D2R);
+  const v0 = p.v0 ?? 0, T0 = 1.2, T1 = 2.4;
+  if (p.join){
+    return {title:'Тело опускается на тележку и движется вместе с ней', T:T0 + T1 + 0.2, axes:[], motions:[{id:'B', t:[0, T0], type:'kin', v:[v0 * K, 0], a:[0, 0]}, {id:'A', t:[0, T0], type:'track', pts:[[v0 * K * T0 - 2.6, 4.2], [v0 * K * T0, s2 + s1 / 2]]}, {id:'B', t:[T0, T0 + T1], type:'kin', v:[v2 * K, 0], a:[0, 0]}, {id:'A', t:[T0, T0 + T1], type:'kin', v:[v2 * K, 0], a:[0, 0]}],
+     items:[{t:'ground', x1:-3, x2:16, y:0}, {t:'box', id:'B', x:0, y:s2 / 2, w:s2 * 1.8, h:s2, c:'orange', label:'m_2'}, {t:'box', id:'A', x:v0 * K * T0 - 2.6, y:4.2, w:s1 * 1.3, h:s1, c:'blue', label:'m_1'}],
+     vectors:[V0({on:'B', off:[0, s2 / 2 + 1.4], k:'p', s:'p', live:'v', len:2, d:'Импульс тележки (а потом — тележки вместе с телом)'})],
+     notes:['Вертикальная скорость падающего тела импульс по горизонтали не меняет', 'После «слипания» масса больше, а горизонтальный импульс тот же — скорость уменьшается', 'Горизонтальный импульс системы сохраняется']};
+  }
+  const x0 = 4, motions = [{id:'B', t:[0, T0], type:'kin', v:[v0 * K, 0], a:[0, 0]}, {id:'A', t:[0, T0], type:'kin', v:[v0 * K, 0], a:[0, 0]}];
+  const dir = p.back ? -1 : 1, v2s = p.frag ? 0 : ((m1 + m2) * v0 - m1 * v1 * c * dir) / m2;
+  motions.push({id:'A', t:[T0, T0 + T1], type:'kin', v:[dir * v1 * c * K, p.frag && p.vert ? -v1 * K : v1 * sN * K], a:[0, 0]});
+  if (p.frag && p.vert){ const Mt = p.Mt ?? m1 + m2, m2r = Mt - m1; motions.push({id:'B', t:[T0, T0 + T1], type:'kin', v:[Mt * v0 / m2r * K, m1 * v1 / m2r * K], a:[0, 0]}); }
+  else motions.push({id:'B', t:[T0, T0 + T1], type:'kin', v:[(p.frag ? r.v2 ?? 0 : v2s) * K, 0], a:[0, 0]});
+  const yB = p.frag ? 4 : s2 / 2, yA = p.frag ? 4 : s2 + s1 / 2;
+  return {title:p.frag ? 'Разрыв снаряда' : 'Закон сохранения импульса: отдача', T:T0 + T1 + 0.2, axes:[{at:[-1.6, yB + 2.4], angle:0, len:1.3, x:'x', y:'y', d:'Ось x — по горизонтали, по начальному движению.'}],
+   items:(p.frag ? [] : [{t:'ground', x1:-5, x2:16, y:0}]).concat([{t:'box', id:'B', x:x0, y:yB, w:s2 * 1.8, h:s2, c:'orange', label:'m_2'}, {t:'ball', id:'A', x:x0 + (p.frag ? 0.6 : 0), y:yA, r:s1 / 2, c:'blue', label:'m_1'}, {t:'spark', a:[x0 + 0.6, yA - 0.2], b:[x0 + 0.6, yA + 0.2], when:[T0 - 0.05, T0 + 0.3]}, {t:'path', of:'A', grow:true}]),
+   motions,
+   vectors:[V0({on:'A', off:[0, s1 / 2 + 0.6], k:'p', s:'p_1', live:'v', len:1.8 * Math.abs(m1 * v1) / Math.max(Math.abs(m1 * v1), Math.abs(m2 * v2s), Math.abs((m1 + m2) * v0), 1e-9), d:'Импульс вылетевшего тела (осколка, человека)'}),
+    V0({on:'B', off:[0, s2 / 2 + 0.7], k:'p', s:'p_2', live:'v', len:1.8 * Math.abs(m2 * v2s || m1 * v1) / Math.max(Math.abs(m1 * v1), Math.abs(m2 * v2s), 1e-9), d:'Импульс второго тела (пушки, лодки, тележки)'})],
+   notes:[v0 ? 'До взаимодействия всё двигалось вместе с общей скоростью' : 'До выстрела (прыжка) система покоилась: суммарный импульс равен нулю', 'После — импульсы частей в сумме дают прежний импульс системы', ang ? 'Сохраняется только горизонтальная проекция импульса — вертикальную гасит опора' : 'Чем больше масса, тем меньше скорость отдачи']};
+ }});
+
+/* ---------- ballistic pendulum: bullet sticks in a hanging block ---------- */
+function balS(p, g){ const r = {}; if (p.m != null && p.M != null){ if (p.v != null){ r.u = p.m * p.v / (p.m + p.M); r.h = r.u ** 2 / (2 * g); } else if (p.h != null){ r.u = Math.sqrt(2 * g * p.h); r.v = r.u * (p.m + p.M) / p.m; } } if (r.h != null && p.L) r.ang = Math.acos(Math.max(-1, 1 - r.h / p.L)) / D2R; return r; }
+def({id:'ballistic', name:'Пуля попадает в подвешенный груз',
+ seeds:['Пуля массой 10 г, летящая горизонтально со скоростью 500 м/с, попадает в подвешенный на нити деревянный брусок массой 2 кг и застревает в нём. На какую высоту поднимется брусок?',
+  'Баллистический маятник: в висящий на нити шар попадает и застревает пуля. Шар отклоняется и поднимается на высоту 5 см. Найдите скорость пули.'],
+ read(Q){
+  const p = {}, given = [], miss = new Set(), m = take(Q, 'm', /пул|тел|шарик|пластилин/, {strict:true}) || take(Q, 'm', null), M = take(Q, 'm', null), v = take(Q, 'vel', null), L = take(Q, 'len', /нит|длин|подвес/, {strict:true}), h = take(Q, 'len', /высот|подним/, {strict:true});
+  if (m){ p.m = m.si; given.push(gq('m', m, 'масса пули')); } else miss.add('m'); if (M){ p.M = M.si; given.push(gq('M', M, 'масса груза')); } else miss.add('m');
+  if (v){ p.v = v.si; given.push(gq('v', v, 'скорость пули')); } if (h){ p.h = h.si; given.push(gq('h', h, 'высота подъёма')); } if (L){ p.L = L.si; given.push(gq('l', L, 'длина нити')); }
+  if (!v && !h) miss.add('v'); if (!/нит|подвес|вися|маятник/.test(Q.lo)){ miss.add('susp'); miss.add('susp2'); } given.push(gG(Q));
+  return {p, given, miss};
+ },
+ targets:[[/высот/, 'h'], [/угол/, 'ang'], [/скорост\S*\s+(пул|тел|шарик)/, 'v'], [/скорост/, 'u']],
+ defT:p => p.v != null ? 'h' : 'v',
+ hint:'Сначала — закон сохранения импульса при ударе: mv = (m + M)u. Потом — закон сохранения энергии при подъёме: (m + M)u²/2 = (m + M)gh.',
+ T:{
+  h:{s:'h', u:'м', dim:'len', d:'высота подъёма', uses:['m', 'v'], f:(p, g) => balS(p, g).h, wrong:(p, g) => [[p.v ** 2 / (2 * g), 'При неупругом ударе часть энергии теряется: сначала найдите скорость после удара по закону сохранения импульса']]},
+  v:{s:'v', u:'м/с', dim:'vel', d:'скорость пули', uses:['m', 'v'], f:(p, g) => balS(p, g).v, wrong:(p, g) => [[Math.sqrt(2 * g * (p.h || 0)), 'Это скорость бруска с пулей после удара, а не скорость пули']]},
+  u:{s:'u', u:'м/с', dim:'vel', d:'скорость сразу после удара', uses:['m', 'v'], f:(p, g) => balS(p, g).u},
+  ang:{s:'α', u:'°', dim:'ang', d:'угол отклонения нити', uses:['m', 'v'], f:(p, g) => balS(p, g).ang},
+ },
+ scene(p, key, g){
+  const L = 6, piv = [5, 8], w = 2 * Math.PI / 2.4, amp = 30;
+  return {title:'Баллистический маятник', T:4.4, axes:[],
+   items:[{t:'poly', pts:[[3.6, 8], [6.4, 8], [6.4, 8.4], [3.6, 8.4]], hatch:true}, {t:'rope', pts:[piv, 'B']}, {t:'line', pts:[piv, [5, 1.4]], dash:true}, {t:'box', id:'B', x:5, y:2, w:1.3, h:1, c:'orange', label:'M'}, {t:'ball', id:'A', x:-2, y:2, r:0.12, c:'metal', label:'m', when:[0, 1.0]}, {t:'dim', a:[7.6, 2], b:[7.6, 2 + L * (1 - Math.cos(amp * D2R))], label:'h', when:[1.6, 99]}],
+   motions:[{id:'A', t:[0, 1], type:'kin', v:[6.35, 0], a:[0, 0]}, {id:'B', t:[1, 4.4], type:'pendsin', pivot:piv, amp, w}],
+   vectors:[V0({on:'A', k:'p', s:'p', angle:0, len:1.6, when:[0, 1], d:'Импульс пули до удара mv'}), V0({on:'B', off:[0, 0.9], k:'p', s:'p', live:'v', len:1.6, when:[1, 99], d:'Импульс бруска с пулей сразу после удара — такой же, (m + M)u = mv'})],
+   notes:['Удар короткий: импульс системы «пуля + брусок» сохраняется', 'Затем брусок поднимается: кинетическая энергия переходит в потенциальную', 'Механическая энергия при самом ударе не сохраняется — часть уходит в тепло']};
+ }});
+
+/* ---------- pendulums ---------- */
 const TWO_PI = 2 * Math.PI;
 def({id:'pendulum', name:'Математический маятник',
  seeds:['Математический маятник длиной 2,5 м совершает колебания. Найдите период колебаний маятника.',
@@ -487,6 +861,7 @@ def({id:'spring', name:'Пружинный маятник',
    notes:['Сила упругости направлена к положению равновесия и тем больше, чем дальше груз', 'Скорость максимальна в положении равновесия, а в крайних точках равна нулю', 'Период не зависит от амплитуды']};
  }});
 
+/* ---------- charge in a magnetic field ---------- */
 const PART = [[/протон/, 1.6e-19, 1.67e-27, 'протон'], [/электрон/, -1.6e-19, 9.1e-31, 'электрон'], [/альфа|α-частиц|ядр\S* гели/, 3.2e-19, 6.64e-27, 'α-частица'], [/нейтрон/, 0, 1.67e-27, 'нейтрон']];
 def({id:'magnetic', name:'Частица в магнитном поле',
  seeds:['Протон влетает в однородное магнитное поле с индукцией 0,1 Тл перпендикулярно линиям индукции со скоростью 10^6 м/с. Найдите радиус окружности, по которой он движется.',
@@ -520,25 +895,31 @@ def({id:'magnetic', name:'Частица в магнитном поле',
    notes:['Сила Лоренца всё время перпендикулярна скорости', 'Модуль скорости не меняется — меняется только направление', (p.out ? '⊙ — линии индукции направлены к нам' : '⊗ — линии индукции направлены от нас') + '; направление силы — по правилу левой руки']};
  }});
 
+/* ---------- Coulomb law ---------- */
 def({id:'coulomb', name:'Закон Кулона',
  seeds:['Два точечных заряда 2 нКл и 4 нКл находятся на расстоянии 3 см друг от друга. Найдите силу их взаимодействия.',
   'С какой силой взаимодействуют два точечных заряда 1 мкКл и -2 мкКл, находящиеся в вакууме на расстоянии 10 см?',
   'Два одинаковых заряженных шарика отталкиваются. Закон Кулона, точечные заряды в керосине, диэлектрическая проницаемость.'],
  read(Q){
   const lo = Q.lo, p = {}, given = [], miss = new Set(), a = take(Q, 'q', null), b = take(Q, 'q', null), r = take(Q, 'len', /расстоян|друг от друга|находят/), e = dimless(Q, /проницаем|ε/);
-  const sg = q => q && /отрицат/.test(q.ctx.slice(-30)) ? -Math.abs(q.si) : q ? q.si : null;
+  const sg = q => q && (/отрицат/.test(q.ctx.slice(-30)) || /-\s*$/.test(q.ctx)) ? -Math.abs(q.si) : q ? q.si : null;
+  p.contact = /соприкосн|коснул|соединили\s+(\S+\s+)?проволок/.test(lo);
   p.q1 = sg(a); p.q2 = sg(b);
   if (p.q1 == null){ p.q1 = 1e-9; miss.add('q'); given.push(gx('q_1', '1 нКл')); } else given.push(gq('q_1', a, 'первый заряд'));
-  if (p.q2 == null){ if (a && (/одинаков|равн|кажд/.test(lo) || /по\s*$/.test(a.ctx))){ p.q2 = p.q1; given.push({s:'q_2', v:a.str, d:'заряды одинаковые'}); } else { p.q2 = 1e-9; miss.add('q'); given.push(gx('q_2', '1 нКл')); } } else given.push(gq('q_2', b, 'второй заряд'));
+  if (p.q2 == null){ if (a){ p.q2 = p.q1; given.push({s:'q_2', v:a.str, d:'заряды одинаковые'}); } else { p.q2 = 1e-9; miss.add('q'); given.push(gx('q_2', '1 нКл')); } } else given.push(gq('q_2', b, 'второй заряд'));
   if (r){ p.r = r.si; given.push(gq('r', r, 'расстояние между зарядами')); } else { p.r = 0.1; miss.add('r'); given.push(gx('r', '10 см')); }
+  const Fq = take(Q, 'F', null); if (Fq){ p.F = Fq.si; given.push(gq('F', Fq, 'сила взаимодействия')); if (!r) miss.delete('r'); }
+  if (p.contact){ given.push({s:'q′', v:'(q₁ + q₂)/2', d:'после соприкосновения заряд делится поровну'}); if (/во сколько раз/.test(Q.question)) miss.delete('r'); }
   p.eps = e ? e.val : /в воде/.test(lo) ? 81 : /керосин/.test(lo) ? 2 : /масл/.test(lo) ? 2.5 : 1;
   given.push({s:'ε', v:nf(p.eps), d:p.eps === 1 ? 'вакуум (воздух)' : 'диэлектрическая проницаемость'}, {s:'k', v:'9·10⁹ Н·м²/Кл²', d:'коэффициент в законе Кулона'});
   return {p, given, miss};
  },
- targets:[[/сил/, 'F']],
+ targets:[[/во сколько раз/, 'ratio'], [/(на каком|каково|найдите|определите|чему равно)\s+(\S+\s+){0,2}расстояни/, 'r'], [/сил/, 'F']],
  defT:() => 'F',
  hint:'Закон Кулона: F = k|q_1||q_2| / (εr²). Переведите все величины в СИ.',
- T:{F:{s:'F', u:'Н', dim:'F', d:'сила взаимодействия', uses:['q','r'], f:p => 9e9 * Math.abs(p.q1 * p.q2) / (p.eps * p.r * p.r), wrong:p => [[9e9 * Math.abs(p.q1 * p.q2) / (p.eps * p.r), 'Расстояние в законе Кулона стоит в квадрате'], [9e9 * Math.abs(p.q1 * p.q2) / (p.r * p.r), 'Не забудьте диэлектрическую проницаемость среды'], [Math.abs(p.q1 * p.q2) / (p.eps * p.r * p.r), 'Не забудьте коэффициент k = 9·10⁹ Н·м²/Кл²']]}},
+ T:{ratio:{s:'F₁/F₂', u:'', dim:null, d:'отношение сил', uses:[], f:p => { if (!p.contact) return null; const c = (p.q1 + p.q2) / 2, x = Math.abs(p.q1 * p.q2) / (c * c); return Math.max(x, 1 / x); }},
+  r:{s:'r', u:'м', dim:'len', d:'расстояние между зарядами', uses:['q'], f:p => p.F != null ? Math.sqrt(9e9 * Math.abs(p.q1 * p.q2) / (p.eps * p.F)) : null},
+  F:{s:'F', u:'Н', dim:'F', d:'сила взаимодействия', uses:['q','r'], f:p => { if (p.contact){ const c = (p.q1 + p.q2) / 2; return p.F != null ? p.F * c * c / Math.abs(p.q1 * p.q2) : 9e9 * c * c / (p.eps * p.r * p.r); } return 9e9 * Math.abs(p.q1 * p.q2) / (p.eps * p.r * p.r); }, wrong:p => [[9e9 * Math.abs(p.q1 * p.q2) / (p.eps * p.r), 'Расстояние в законе Кулона стоит в квадрате'], [9e9 * Math.abs(p.q1 * p.q2) / (p.r * p.r), 'Не забудьте диэлектрическую проницаемость среды'], [Math.abs(p.q1 * p.q2) / (p.eps * p.r * p.r), 'Не забудьте коэффициент k = 9·10⁹ Н·м²/Кл²']]}},
  scene(p){
   const att = p.q1 * p.q2 < 0, s1 = p.q1 < 0 ? '-' : '+', s2 = p.q2 < 0 ? '-' : '+';
   return {title:att ? 'Разноимённые заряды притягиваются' : 'Одноимённые заряды отталкиваются', T:0, motions:[], axes:[],
@@ -547,9 +928,10 @@ def({id:'coulomb', name:'Закон Кулона',
    notes:['Силы равны по модулю и противоположны — третий закон Ньютона', att ? 'Заряды разных знаков притягиваются' : 'Заряды одного знака отталкиваются', 'Силы направлены вдоль прямой, соединяющей заряды']};
  }});
 
+/* ---------- DC circuit ---------- */
 function cirS(p){
   const Rx = p.par ? 1 / p.R.reduce((s, r) => s + 1 / r, 0) : p.R.reduce((s, r) => s + r, 0);
-  const I = p.E != null ? p.E / (Rx + p.r) : p.U / Rx, Ux = I * Rx;
+  const I = p.Ig ?? (p.E != null ? p.E / (Rx + p.r) : p.U / Rx), Ux = I * Rx;
   const Ui = p.R.map(r => p.par ? Ux : I * r), Ii = p.R.map((r, i) => p.par ? Ux / r : I);
   return {Rx, I, Ux, Ui, Ii, Pi:p.R.map((r, i) => Ui[i] * Ii[i]), P:I * Ux};
 }
@@ -571,23 +953,27 @@ def({id:'circuit', name:'Электрическая цепь',
     p.R.push(q.si); if (q.st >= Q.qStart) ref = p.R.length - 1;
     given.push(gq('R_' + p.R.length, q, ''));
   }
+  if (p.R.length === 1){ for (const mm of Q.s.matchAll(/(?<![\w.,])(\d+(?:[.,]\d+)?)\s*R(?![\w_])/g)){ const v = parseFloat(mm[1].replace(',', '.')) * p.R[0]; p.R.push(v); given.push({s:'R_' + p.R.length, v:mm[0] + ' = ' + nf(v) + ' Ом', d:''}); } }
   if (!p.R.length){ p.R = [5]; miss.add('R'); given.push(gx('R', '5 Ом')); }
   p.R = p.R.slice(0, 4);
   const ord = Q.question.match(/(перв|втор|трет|четверт)\S*\s+(резистор|сопротивлен|лампоч)/);
   if (ref == null && ord) ref = ['перв', 'втор', 'трет', 'четверт'].indexOf(ord[1]);
+  if (ref == null && p.R.length > 1 && /больш\S*\s+(номинал|сопротивлен)/.test(Q.question)) ref = p.R.indexOf(Math.max(...p.R)); if (ref == null && p.R.length > 1 && /меньш\S*\s+(номинал|сопротивлен)/.test(Q.question)) ref = p.R.indexOf(Math.min(...p.R));
+  const Ig = take(Q, 'I', null); if (Ig){ p.Ig = Ig.si; given.push(gq('I', Ig, 'сила тока')); if (!E && !U){ miss.delete('E'); const gi = given.findIndex(g => g.s === 'ε' && g.x); if (gi >= 0) given.splice(gi, 1); p.E = null; } }
   p.ref = ref != null && ref < p.R.length ? ref : (p.R.length === 1 ? 0 : null);
   p.par = /параллельн/.test(lo) && p.R.length > 1;
   p.ext = /зажим|клемм|полюс|внешн/.test(Q.question);
   given.push({s:'', v:p.R.length > 1 ? (p.par ? 'параллельно' : 'последовательно') : 'один резистор', d:'соединение'});
   return {p, given, miss};
  },
- targets:[[/мощност/, 'P'], [/напряжени|вольтметр/, 'U'], [/сил\S*\s+тока|ток|амперметр/, 'I'], [/сопротивлени\S*\s+(цеп|участк)|общ\S*\s+сопротивлени|эквивалент/, 'Rx']],
+ targets:[[/эдс|электродвижущ/, 'E'], [/мощност/, 'P'], [/напряжени|вольтметр/, 'U'], [/сил\S*\s+тока|ток|амперметр/, 'I'], [/сопротивлени\S*\s+(цеп|участк)|общ\S*\s+сопротивлени|эквивалент/, 'Rx']],
  defT:() => 'I',
  hint:'Сначала найдите общее сопротивление внешней цепи, затем ток по закону Ома для полной цепи: I = ε/(R + r).',
  T:{
   I:{s:'I', u:'А', dim:'I', d:'сила тока', uses:['R'], f:p => { const r = cirS(p); return p.par && p.ref != null && /резистор|через/.test(p._q || '') ? r.Ii[p.ref] : r.I; }, wrong:p => { const r = cirS(p); return [[p.E != null ? p.E / r.Rx : NaN, 'Не забудьте внутреннее сопротивление источника: I = ε/(R + r)'], [p.par && p.E != null ? p.E / (p.R.reduce((s, x) => s + x, 0) + p.r) : NaN, 'При параллельном соединении 1/R = 1/R_1 + 1/R_2']]; }},
   U:{s:'U', u:'В', dim:'U', d:'напряжение', uses:['R'], f:p => { const r = cirS(p); return p.ext || p.ref == null ? r.Ux : r.Ui[p.ref]; }, wrong:p => { const r = cirS(p); return [[p.E ?? NaN, 'Напряжение на внешней цепи меньше ЭДС — часть его падает внутри источника'], [r.Ux, 'Вольтметр показывает напряжение только на своём резисторе']]; }},
   P:{s:'P', u:'Вт', dim:'P', d:'мощность', uses:['R'], f:p => { const r = cirS(p); return p.ref != null && p.R.length > 1 ? r.Pi[p.ref] : r.P; }, wrong:p => { const r = cirS(p); return [[(p.E ?? 0) * r.I, 'Это полная мощность источника; нужна мощность на внешнем участке']]; }},
+  E:{s:'ε', u:'В', dim:'U', d:'ЭДС источника', uses:[], f:p => p.Ig != null ? p.Ig * (cirS(p).Rx + p.r) : null, wrong:p => [[p.Ig * cirS(p).Rx, 'Не забудьте внутреннее сопротивление: ε = I(R + r)']]},
   Rx:{s:'R', u:'Ом', dim:'R', d:'сопротивление внешней цепи', uses:['R'], f:p => cirS(p).Rx, wrong:p => [[p.R.reduce((s, x) => s + x, 0), 'При параллельном соединении складываются обратные величины 1/R'], [p.R.reduce((s, x) => s + x, 0) + p.r, 'Внутреннее сопротивление не входит во внешнюю цепь']]},
  },
  scene(p, key){
@@ -614,6 +1000,7 @@ def({id:'circuit', name:'Электрическая цепь',
    notes:[p.par ? 'Напряжение на параллельных ветвях одинаково, токи складываются' : 'При последовательном соединении через все резисторы идёт один и тот же ток', p.r ? 'Внутреннее сопротивление r — внутри источника, его тоже проходит ток' : 'Внутреннее сопротивление не указано — источник идеальный', 'Длинная пластина источника — «+»']};
  }});
 
+/* ---------- thin lens ---------- */
 function lenS(p){ const F = p.div ? -Math.abs(p.F) : Math.abs(p.F), f = Math.abs(p.d - F) < 1e-12 ? Infinity : 1 / (1 / F - 1 / p.d); return {F, f, G:Math.abs(f) / p.d, H:p.h != null ? Math.abs(f) / p.d * p.h : null, D:1 / F}; }
 def({id:'lens', name:'Тонкая линза',
  seeds:['Предмет находится на расстоянии 30 см от собирающей линзы с фокусным расстоянием 20 см. На каком расстоянии от линзы получится изображение?',
@@ -659,6 +1046,450 @@ def({id:'lens', name:'Тонкая линза',
    notes:[p.div ? 'Луч, параллельный оси, после рассеивающей линзы идёт так, будто вышел из фокуса (пунктир)' : 'Луч, параллельный главной оптической оси, после линзы проходит через фокус', 'Луч через оптический центр линзы не преломляется', fin ? (f > 0 ? 'Изображение — там, где пересекаются сами лучи' : 'Лучи расходятся: изображение там, где пересекаются их продолжения (пунктир)') : Number.isFinite(r.f) ? 'Изображение получается очень далеко — за краем рисунка' : 'Предмет в фокусе: лучи после линзы параллельны, изображения нет']};
  }});
 
+/* ---------- «how will it change if X is increased N times»: proportional laws ---------- */
+const NUMW = {'два':2, 'двое':2, 'вдвое':2, 'три':3, 'втрое':3, 'четыре':4, 'вчетверо':4, 'пять':5, 'впятеро':5, 'десять':10, 'вдесятеро':10};
+const LAWS = [
+ {id:'nuS', q:/частот/, c:/пружин|жестк/, s:'ν', u:'Гц', dim:'nu', f:'ν = (1/2π)·√(k/m)', ex:{m:-0.5, k:0.5}},
+ {id:'TS', q:/период/, c:/пружин|жестк/, s:'T', u:'с', dim:'time', f:'T = 2π·√(m/k)', ex:{m:0.5, k:-0.5}},
+ {id:'nuP', q:/частот/, c:/маятник|нит/, s:'ν', u:'Гц', dim:'nu', f:'ν = (1/2π)·√(g/l)', ex:{l:-0.5, g:0.5, m:0}},
+ {id:'TP', q:/период/, c:/маятник|нит/, s:'T', u:'с', dim:'time', f:'T = 2π·√(l/g)', ex:{l:0.5, g:-0.5, m:0}},
+ {id:'FC', q:/сил/, c:/заряд|кулон/, s:'F', u:'Н', dim:'F', f:'F = k·|q₁|·|q₂|/r²', ex:{q1:1, q2:1, r:-2}},
+ {id:'FT', q:/сил\S*\s+трени/, c:/трени/, s:'F_тр', u:'Н', dim:'F', f:'F_тр = μ·m·g', ex:{mu:1, m:1}},
+ {id:'EE', q:/энерги/, c:/пружин|деформац/, s:'E_p', u:'Дж', dim:'E', f:'E_p = k·x²/2', ex:{k:1, x:2}},
+ {id:'FH', q:/сил/, c:/пружин|удлин|растян/, s:'F', u:'Н', dim:'F', f:'F = k·x', ex:{k:1, x:1}},
+ {id:'EK', q:/энерги/, c:/кинетическ/, s:'E_к', u:'Дж', dim:'E', f:'E_к = m·v²/2', ex:{m:1, v:2}},
+ {id:'FA', q:/сил/, c:/проводник|ампер/, s:'F_A', u:'Н', dim:'F', f:'F = B·I·L', ex:{B:1, I:1, L:1}},
+ {id:'FL', q:/сил|ускорени/, c:/лоренц|магнитн\S*\s+пол|частиц|протон|электрон/, s:'F_Л', u:'Н', dim:'F', f:'F = q·v·B', ex:{q:1, v:1, B:1, E:0.5}},
+ {id:'QJ', q:/теплот|мощност|энерги/, c:/ток|нагрев|сопротивлен|спирал/, s:'Q', u:'Дж', dim:'E', f:'Q = I²·R·t', ex:{I:2, R:1, t:1}},
+ {id:'FN', q:/сил/, c:/ускорени/, s:'F', u:'Н', dim:'F', f:'F = m·a', ex:{m:1, a:1}},
+];
+const VARN = [['qq', /(кажд\S*|оба|обоих)\s+(из\s+)?(\S+\s+){0,2}заряд|заряд\S*\s+(кажд|обоих|обоих)|оба\s+заряда/], ['q1', /заряд\S*\s+(одного|первого)|(один|одного)\s+из\s+(заряд|тел)|заряд\S*\s+одного\s+из/], ['q2', /заряд\S*\s+(другого|второго)|друг\S*\s+(заряд|из)|другой/], ['q1', /заряд/],
+ ['mu', /коэффициент/], ['k', /жестк/], ['m', /масс|гир[яиюе]|груз[аеуо]?(\s|$)/], ['l', /длин\S*\s+(нит|маятник|математич)/], ['L', /длин/], ['g', /ускорени\S*\s+свободн|на\s+лун/], ['r', /расстояни/], ['x', /деформаци|растяжени|удлинени|сжати|растян/],
+ ['E', /кинетическ\S*\s+энерги/], ['v', /скорост/], ['I', /сил\S*\s+тока|ток[ауе]?(\s|$)/], ['R', /сопротивлени/], ['t', /врем/], ['B', /индукци/], ['a', /ускорени/]];
+const VDIM = {m:'m', k:'k', l:'len', L:'len', r:'len', x:'len', v:'vel', I:'I', R:'R', t:'time', B:'B', E:'E', q1:'q', q2:'q', a:'acc'};
+const VNAME = {m:'масса', k:'жёсткость', l:'длина нити', L:'длина проводника', r:'расстояние', x:'деформация', v:'скорость', I:'сила тока', R:'сопротивление', t:'время', B:'индукция', E:'энергия', q1:'заряд q₁', q2:'заряд q₂', mu:'коэффициент трения', g:'ускорение g', a:'ускорение'};
+function factorIn(cl){
+  let m = cl.match(/(увелич|возрос|возраст|повыс|больш)\S*.{0,45}?\s+в\s+(\d+(?:[.,]\d+)?)\s*раз/) || cl.match(/в\s+(\d+(?:[.,]\d+)?)\s*раз\S*\s+(больше|выше|длиннее)/);
+  if (m) return +(m[2] && /\d/.test(m[2]) ? m[2] : m[1]).replace(',', '.');
+  m = cl.match(/(уменьш|сниз|пониз|меньш|сократ)\S*.{0,45}?\s+в\s+(\d+(?:[.,]\d+)?)\s*раз/) || cl.match(/в\s+(\d+(?:[.,]\d+)?)\s*раз\S*\s+(меньше|ниже|короче)/);
+  if (m) return 1 / +(m[2] && /\d/.test(m[2]) ? m[2] : m[1]).replace(',', '.');
+  m = cl.match(/(вдвое|втрое|вчетверо|впятеро|вдесятеро|в\s+(два|три|четыре|пять|десять)\s+раз\S*)/); if (m){ const n = NUMW[m[2] || m[1]]; return /уменьш|меньш|сниз|медленн|короче/.test(cl) ? 1 / n : n; }
+  if (/во\s+столько\s+же\s+раз/.test(cl)) return 'same';
+  return null;
+}
+function scS(p){
+  if (!p.law) return {};
+  const L = p.law, F = p.fac, prod = Object.keys(L.ex).reduce((s, v) => s * (F[v] != null ? F[v] ** L.ex[v] : 1), 1), r = {R:prod};
+  if (p.base != null){ r.val = p.base * prod; r.diff = r.val - p.base; }
+  if (p.inv){ const e = L.ex[p.inv]; if (e){ const others = Object.keys(L.ex).filter(v => v !== p.inv).reduce((s, v) => s * (F[v] != null ? F[v] ** L.ex[v] : 1), 1); const x = (p.fT / others) ** (1 / e); r.x = x; if (p.vbase != null) r.vval = p.vbase * x; } }
+  return r;
+}
+def({id:'scaling', name:'Как изменится величина',
+ seeds:['Расстояние между двумя точечными зарядами уменьшили в 3 раза, каждый из зарядов увеличили в 3 раза. Во сколько раз увеличился модуль сил взаимодействия?',
+  'Период колебаний пружинного маятника 1 с. Каким будет период, если массу груза увеличить в 2 раза, а жёсткость пружины вдвое уменьшить?',
+  'Во сколько раз увеличится сила Ампера, если длину проводника увеличить в 2 раза, а силу тока уменьшить в 4 раза? Во сколько раз увеличится количество теплоты, если силу тока и время увеличить вдвое?',
+  'Чему будет равна сила трения скольжения после уменьшения массы тела в 2 раза? Какой должна быть жёсткость пружины, чтобы частота колебаний увеличилась в 2 раза?'],
+ read(Q){
+  const lo = Q.lo, p = {fac:{}}, given = [], miss = new Set(), qm = Q.qmain || Q.question;
+  p.law = LAWS.find(L => L.q.test(qm) && L.c.test(lo)) || LAWS.find(L => L.q.test(Q.question) && L.c.test(lo)) || null;
+  if (/соприкосн|коснул/.test(lo)) miss.add('contact');
+  if (!p.law){ miss.add('law'); miss.add('law2'); return {p, given, miss}; }
+  const cls = lo.replace(/\(ответ[^)]*\)|ответ\S*\s+(дайте|запишите|выразите|приведите)[^.]*\./g, '').split(/,(?!\d)|;|\.\s|\s+а\s+|\s+при\s+этом\s+|\s+и\s+(?=(?:[а-я]+\s+){0,1}(?:увелич|уменьш))/).map(c => c.replace(/между\s+(\S+\s+){0,4}?(заряд|тел|шарик|ними)\S*/g, ' '));
+  let last = null;
+  const parts = []; for (const cl0 of cls){ const cl = cl0.replace(/(эт\S+|тог\S*\s+же|данн\S+)\s+(же\s+)?(груз|тел|шарик|маятник|брус)\S*|при\s+неизменн\S*\s+\S+|не\s+изменя\S*\s+(\S+\s+){0,2}\S+|осталось\s+прежн\S*/g, ' '); const sp = cl.split(/\s+и\s+/); if (sp.length > 1 && sp.every(x => factorIn(x) != null)) parts.push(...sp); else parts.push(cl); }
+  for (const cl of parts){
+    const f = factorIn(cl); if (f == null) continue;
+    const fv = f === 'same' ? last : f; if (fv == null) continue; last = fv;
+    const fi = cl.search(/увелич|уменьш|возрос|возраст|повыс|сниз|пониз|сократ|вдвое|втрое|вчетверо|впятеро|в\s+\d+(?:[.,]\d+)?\s*раз|больш|меньш/), lastBefore = re => { let best = -1; for (const m of cl.matchAll(new RegExp(re.source, 'g'))) if (m.index < fi) best = m.index; return best; };
+    const qb = lastBefore(p.law.q), vb2 = Math.max(-1, ...VARN.filter(([v]) => v !== 'a' && (p.law.ex[v] != null || (v === 'qq' && p.law.ex.q1 != null) || (v === 'L' && p.law.ex.l != null) || (v === 'l' && p.law.ex.L != null))).map(([v, re]) => lastBefore(re)));
+    const aw = (cl.slice(fi).match(/^\S+\s+((?:\S+\s+){0,2}\S*)/) || [])[1] || '', awv = /^(увелич|уменьш|возрос|повыс|сниз|пониз|сократ)/.test(cl.slice(fi)) && VARN.some(([v, re]) => v !== 'a' && (p.law.ex[v] != null || (v === 'qq' && p.law.ex.q1 != null) || (v === 'L' && p.law.ex.l != null) || (v === 'l' && p.law.ex.L != null)) && re.test(aw));
+    if (!awv && qb >= 0 && qb > vb2){ p.fT = fv; continue; }
+    const clv = awv ? aw : vb2 >= 0 ? cl.slice(0, fi) : cl;
+    const seen = new Set();
+    for (const [v, re] of VARN){ if (seen.has(v) || !re.test(clv)) continue; if (v === 'qq'){ p.fac.q1 = (p.fac.q1 ?? 1) * fv; p.fac.q2 = (p.fac.q2 ?? 1) * fv; seen.add('q1'); seen.add('q2'); continue; } if (v === 'q1' && (seen.has('q1') || seen.has('q2'))) continue; if (v === 'q2') seen.add('q1'); if (p.law.ex[v] == null && !(v === 'L' && p.law.ex.l != null) && !(v === 'l' && p.law.ex.L != null)) continue; const vv = v === 'L' && p.law.ex.l != null ? 'l' : v === 'l' && p.law.ex.L != null ? 'L' : v; if (seen.has(vv)) continue; p.fac[vv] = (p.fac[vv] ?? 1) * fv; seen.add(v); seen.add(vv); }
+  }
+  // two absolute values of the same variable: «массой 4 кг … массой 1 кг», «40 см … 10 см»
+  for (const v of Object.keys(p.law.ex)){ if (p.fac[v] != null || !VDIM[v]) continue; const qs = Q.qs.filter(q => q.dim === VDIM[v] && (v !== 'x' || /удлин|растян|деформ|сжат/.test(q.ctx.slice(-40))) && (v !== 'r' && v !== 'l' || !/удлин|растян/.test(q.ctx.slice(-30)))); if (qs.length === 2 && qs[0].si){ const c2 = qs[1].ctx.slice(-40), v2 = /ещ[её]\s+на\s*$/.test(c2) ? qs[0].si + qs[1].si : /уменьш\S*\s+(\S+\s+){0,3}на\s*$/.test(c2) ? qs[0].si - qs[1].si : /увелич\S*\s+(\S+\s+){0,3}на\s*$/.test(c2) ? qs[0].si + qs[1].si : qs[1].si; p.fac[v] = v2 / qs[0].si; qs.forEach(q => q.used = true); given.push({s:VNAME[v], v:qs[0].str + ' → ' + qs[1].str, d:'было → стало'}); } }
+  const base = Q.qs.find(q => q.dim === p.law.dim && !q.used && q.st < (Q.qStart || 1e9)) || Q.qs.find(q => q.dim === p.law.dim && !q.used);
+  if (base){ base.used = true; p.base = base.si; given.push(gq(p.law.s, base, 'исходное значение')); }
+  // inverse: which variable must change so that the target changes fT times
+  const ask = VARN.find(([v, re]) => p.law.ex[v] != null && re.test(qm.split(/,?\s+чтобы\s/)[0]));
+  if (p.fT != null && ask && /чтобы|нужно|надо|должн/.test(qm + Q.question)){ p.inv = ask[0]; const vb = Q.qs.find(q => q.dim === VDIM[p.inv] && !q.used); if (vb){ vb.used = true; p.vbase = vb.si; given.push(gq(VNAME[p.inv], vb, 'исходное значение')); } }
+  Object.entries(p.fac).forEach(([v, f]) => { if (!given.some(g => g.s === VNAME[v])) given.push({s:VNAME[v] || v, v:(f >= 1 ? '×' + nf(f) : '÷' + nf(1 / f)), d:'как изменили'}); });
+  if (p.fT != null) given.push({s:p.law.s, v:(p.fT >= 1 ? '×' + nf(p.fT) : '÷' + nf(1 / p.fT)), d:'как должна измениться искомая величина'});
+  given.push({s:'', v:p.law.f, d:'закон, от которого всё зависит'});
+  if (!Object.keys(p.fac).length && p.inv == null) miss.add('law');
+  p.strong = !miss.has('contact') && !!(Object.keys(p.fac).length || p.inv) && (/во сколько раз|(как\S*|чему)\s+(\S+\s+){0,2}(будет|стан\S*|стал\S*|окажет)|на сколько|должн|надо|нужно|определите\s+(величину|модуль)|отношени|конечн/.test(Q.question + ' ' + lo) || (p.base != null && p.law.q.test(qm)));
+  return {p, given, miss};
+ },
+ targets:[[/во сколько раз|отношени/, 'ratio'], [/на сколько|изменени/, 'diff'], [/.*/, 'val']],
+ defT:() => 'val',
+ hint:'Запишите формулу закона и подставьте, во сколько раз изменилась каждая величина. Постоянные множители сократятся.',
+ T:{
+  val:{s:'X', u:'', dim:null, d:'новое значение', uses:['law'], dynamic:p => p.inv ? {s:VNAME[p.inv] || 'x', u:'', dim:VDIM[p.inv] || null} : p.law ? {s:p.law.s, u:p.law.u, dim:p.law.dim} : {}, f:(p, g, Q) => { const r = scS(p); if (p.inv) return r.vval ?? r.x; return r.val ?? r.R; }},
+  ratio:{s:'n', u:'', dim:null, d:'во сколько раз', uses:['law'], f:(p, g, Q) => { const r = scS(p); let x = p.inv ? r.x : r.R; if (x == null) return null; const qm = Q.qmain || Q.question; if (x < 1 && !/отношени/.test(qm)) x = 1 / x; if (/отношени/.test(qm) && /_2\)?\s*\/\s*\(?\S*_1|2\s*\/\s*1/.test(qm)) {} return x; }, wrong:p => { const r = scS(p); return [[r.R ? 1 / r.R : NaN, 'Проверьте, где величина стоит в формуле: в числителе или в знаменателе'], [Object.values(p.fac).reduce((s, f) => s * f, 1), 'Не забудьте степени: например, r² или √m']]; }},
+  diff:{s:'Δ', u:'', dim:null, d:'на сколько изменится', uses:['law'], dynamic:p => p.law ? {s:'Δ' + p.law.s, u:p.law.u, dim:p.law.dim} : {}, f:p => { const d = scS(p).diff; return d == null ? null : Math.abs(d); }},
+ },
+ scene(p){
+  if (!p.law) return {title:'Закон пропорциональности', items:[], vectors:[], motions:[], axes:[], T:0, notes:[]};
+  const L = p.law, r = scS(p), vars = Object.keys(L.ex).filter(v => L.ex[v] && (p.fac[v] != null || p.inv === v)), items = [], H = 2.2, W = 1.1, gap = 2.8;
+  const fac = v => p.inv === v ? r.x ?? 1 : p.fac[v] ?? 1, bar = (x, h0, h1, c, lab, flab) => { items.push({t:'level', x, y:0, w:W, h:H, h2:Math.min(6.5, Math.max(0.15, H * h1)), span:[0.6, 2.2], c}, {t:'level', x:x - W - 0.1, y:0, w:W, h:H * h0, c:'grey'}, TX(x - 0.05, -0.6, lab), TX(x - 0.05, Math.min(6.5, Math.max(0.15, H * h1)) + 0.5, flab, [2.2, 99])); };
+  vars.forEach((v, i) => { const f = fac(v); bar(i * gap + 1.2, 1, f, 'blue', VNAME[v] || v, (f >= 1 ? '×' : '÷') + nf(f >= 1 ? f : 1 / f)); });
+  const tx = vars.length * gap + 2.2, R = p.inv ? p.fT ?? 1 : r.R ?? 1;
+  bar(tx, 1, R, 'violet', L.s, (R >= 1 ? '×' : '÷') + nf(R >= 1 ? R : 1 / R));
+  items.push({t:'ground', x1:-0.6, x2:tx + 1.6, y:0}, TX(tx / 2 + 0.4, 8, L.f), TX(-0.2, 6.6, 'серый — было, цветной — стало'));
+  return {title:'Как изменится ' + L.s, items, vectors:[], motions:[], axes:[], T:2.6,
+   notes:['Каждый столбик показывает, во сколько раз изменилась величина', 'Итог справа — произведение изменений в тех степенях, в каких величины входят в формулу ' + L.f, 'Постоянные множители (2π, k, g) при делении «стало/было» сокращаются']};
+ }});
+
+/* ---------- mechanical energy: kinetic, potential, conservation ---------- */
+function enS(p, g){
+  const k = Object.assign({}, p.k), set = (n, v) => { if (k[n] == null && v != null && Number.isFinite(v) && !(n !== 'dEp' && v < -1e-9)) k[n] = v; }, s = p.dir === 'down' ? -1 : 1;
+  if (p.dir === 'down' && k.vt == null && k.v0 != null && k.vb != null && k.v0 !== k.vb) k.vt = k.v0;
+  for (let i = 0; i < 8; i++){
+    if (k.m != null){ if (k.vb != null) set('Eb', k.m * k.vb ** 2 / 2); if (k.vt != null) set('Et', k.m * k.vt ** 2 / 2); if (k.Eb != null) set('vb', Math.sqrt(2 * k.Eb / k.m)); if (k.Et != null) set('vt', Math.sqrt(2 * k.Et / k.m)); if (k.H != null) set('Ep', k.m * g * k.H); }
+    if (k.Eb != null && k.vb) set('m', 2 * k.Eb / k.vb ** 2); if (k.Et != null && k.vt) set('m', 2 * k.Et / k.vt ** 2);
+    const loss = k.loss ?? (k.lossPct != null && p.dir === 'up' && k.Eb != null ? k.lossPct * k.Eb : k.lossPct != null && k.m != null && k.H != null ? k.lossPct * (k.m * g * k.H + (k.Et ?? 0)) : k.lossPct != null ? null : 0);
+    if (loss != null && k.m != null){ if (k.Et != null && k.H != null) set('Eb', k.Et + k.m * g * k.H + s * loss); if (k.Eb != null && k.H != null) set('Et', k.Eb - k.m * g * k.H - s * loss); if (k.Eb != null && k.Et != null) set('H', (k.Eb - k.Et - s * loss) / (k.m * g)); }
+    if (!loss && k.m == null){ if (k.vt != null && k.H != null) set('vb', Math.sqrt(k.vt ** 2 + 2 * g * k.H)); if (k.vb != null && k.H != null) set('vt', Math.sqrt(Math.max(0, k.vb ** 2 - 2 * g * k.H))); if (k.vb != null && k.vt != null) set('H', (k.vb ** 2 - k.vt ** 2) / (2 * g)); }
+    if (k.Eb != null && k.H != null && !loss && k.Et != null) set('m', (k.Eb - k.Et) / (g * k.H));
+    if (k.Ep != null && k.H != null) set('m', k.Ep / (g * k.H)); if (k.Ep != null && k.m != null) set('H', k.Ep / (k.m * g));
+    if (k.kk != null && k.x != null) set('Es', k.kk * k.x ** 2 / 2); if (k.Es != null && k.x) set('kk', 2 * k.Es / k.x ** 2); if (k.Es != null && k.kk) set('x', Math.sqrt(2 * k.Es / k.kk)); if (k.F != null && k.kk) set('x', k.F / k.kk);
+    if (k.m != null && k.v0 != null && k.v1 != null) set('dEp', k.m * (k.v0 ** 2 - k.v1 ** 2) / 2);
+    if (p.spring){ if (k.m != null && k.H != null && k.Es == null && k.x == null) set('Es', k.m * g * k.H); if (k.Es != null && k.Eb == null && k.m == null) set('Eb', k.Es); }
+  }
+  return k;
+}
+def({id:'energy', name:'Механическая энергия',
+ seeds:['Мальчик столкнул санки с вершины горки. Сразу после толчка санки имели скорость 5 м/с. Высота горки 10 м. Трение пренебрежимо мало. Какова скорость санок у подножия горки?',
+  'Камень массой 1 кг брошен вертикально вверх. В начальный момент его энергия равна 200 Дж. На какую максимальную высоту поднимется камень? Кинетическая энергия тела в момент броска.',
+  'Какова кинетическая энергия автомобиля массой 1000 кг, движущегося со скоростью 36 км/ч? Шарик падает с высоты 20 м, потеря энергии за счёт сопротивления воздуха составила 4 Дж.',
+  'Какова энергия упругой деформации сжатой на 10 см пружины, если её жёсткость 5000 Н/м? Потенциальная энергия тела в верхней точке траектории.'],
+ read(Q){
+  const lo = Q.lo, p = {k:{}}, given = [], miss = new Set(), k = p.k, qs = Q.qs, qm = Q.qmain || Q.question;
+  p.dir = /(с вершины|с высоты|с\s+(некоторой|какой-то|определенной)\s+высот|отпуска|отпустил|пада|соскальз|скатыва|покатил|под уклон|уронил|упал)/.test(lo) && !/вверх\S*\s+по|брошен\S*\s+(вертикально\s+)?вверх|подброш/.test(lo) ? 'down' : 'up';
+  p.spring = /пружин|деформац|жестк/.test(lo);
+  const m = take(Q, 'm', null); if (m){ k.m = m.si; given.push(gq('m', m, 'масса тела')); }
+  const kk = take(Q, 'k', null); if (kk){ k.kk = kk.si; given.push(gq('k', kk, 'жёсткость пружины')); }
+  const F = take(Q, 'F', null); if (F){ k.F = F.si; given.push(gq('F', F, 'сила')); }
+  const bot = /подножи|основани|у земли|о землю|перед ударом|перед паден|при падении|у конца|внизу|нижн|на землю|горизонтальн\S*\s+участ|в момент броска|сразу после (броска|удара)|тотчас после/, top = /вершин|верхн|сразу после толчка|макс/;
+  for (const q of qs.filter(q => q.dim === 'vel' && !q.used)){ q.used = true; const c = q.ctx.slice(-70) + ' ' + q.after.slice(0, 20);
+   if (/до\s*$/.test(q.ctx) && k.v0 != null){ k.v1 = q.si; given.push(gq('v', q, 'скорость потом')); continue; }
+   const isTop = top.test(c) && !bot.test(c.slice(-30)), isBot = bot.test(c);
+   const start = !isTop && !isBot;
+   if (isTop || (start && p.dir === 'down')){ k.vt = q.si; given.push(gq('v_в', q, 'скорость наверху')); } else { k.vb = q.si; given.push(gq('v_н', q, 'скорость внизу')); }
+   if (k.v0 == null) k.v0 = q.si; }
+  for (const q of qs.filter(q => q.dim === 'len' && !q.used)){ q.used = true; const c = q.ctx.slice(-50);
+   if (p.spring && /сжат|растян|деформац|удлин/.test(c + q.after)){ k.x = q.si; given.push(gq('x', q, 'деформация пружины')); }
+   else if (/проехав|путь|расстояни/.test(c) && k.H == null){ const a = qs.find(q => q.dim === 'ang'); if (a){ a.used = true; k.H = q.si * Math.sin(a.si * D2R); given.push(gq('L', q, 'путь по склону'), gq('α', a, 'угол склона')); } }
+   else if (k.H == null){ k.H = q.si; given.push(gq('h', q, 'высота')); } }
+  for (const q of qs.filter(q => q.dim === 'E' && !q.used)){ q.used = true; const c = q.ctx.slice(-70);
+   if (/потер|сопротивлен/.test(c)){ k.loss = q.si; given.push(gq('Q', q, 'потери энергии')); }
+   else if (p.spring && !/кинетическ/.test(c)){ k.Es = q.si; given.push(gq('E_p', q, 'энергия пружины')); }
+   else if (/потенциальн/.test(c) && !p.spring){ k.Ep = q.si; given.push(gq('E_p', q, 'потенциальная энергия')); }
+   else if (bot.test(c) || (p.dir === 'up' && /начальн|в начальный|сразу|в момент брос|брос/.test(c))){ k.Eb = q.si; given.push(gq('E_к', q, 'кинетическая энергия внизу')); }
+   else if (top.test(c)){ k.Et = q.si; given.push(gq('E_к', q, 'кинетическая энергия наверху')); }
+   else if (p.dir === 'down'){ k.Eb = q.si; given.push(gq('E_к', q, 'кинетическая энергия')); } else { k.Eb = q.si; given.push(gq('E_к', q, 'кинетическая энергия')); } }
+  const pc = lo.match(/(\d+(?:[.,]\d+)?)\s*%/); if (pc && /потер|ушл\S*\s+(\S+\s+){0,3}\d|израсход|преодолени|перешл\S*\s+во\s+внутрен/.test(lo)){ k.lossPct = parseFloat(pc[1].replace(',', '.')) / 100; given.push({s:'Q', v:pc[0], d:'потери энергии'}); }
+  if (/на\s+как\S*\s+(максимальн\S*\s+)?высот\S*\s+(\S+\s+)?подним|максимальн\S*\s+высот|наибольш\S*\s+высот|подним\S*\s+на\s+(максимальн\S*\s+)?высот|поднял\S*\s+на\s+максимальн|до\s+остановк/.test(lo) && k.vt == null) k.vt = 0;
+  if (/без начальн|из состояния покоя|нулев\S*\s+начальн|покоивш|начальн\S*\s+скорост\S*,?\s+равн\S*\s+нулю|покатился/.test(lo) && k.vt == null && p.dir === 'down') k.vt = 0;
+  if (/упал\S*\s+обратно/.test(lo) && k.Eb != null) {}
+  p.vert = /вертикальн|подброс|брошен\S*\s+вверх|пада|упал|уронил|отпуска|отпустил/.test(lo) && !/горк|наклон|склон|уклон|плоскост|желоб|петл|пружин|маятник|нит/.test(lo);
+  if (!m && !p.spring && k.vb == null && k.vt == null && k.H == null) miss.add('m');
+  if (Q.qs.some(q => q.dim === 'acc' && !/свободн|падени|g\s*=?\s*$/.test(q.ctx.slice(-40)))){ miss.add('acc'); miss.add('acc2'); }
+  given.push(gG(Q));
+  return {p, given, miss};
+ },
+ targets:[[/изменени\S*\s+потенциальн|на сколько\s+(увелич|измен)\S*\s+потенциальн/, 'dEp'], [/кинетическ/, 'Eb'], [/энерги/, 'Es'], [/деформаци|сжат|растяж|удлинени/, 'x'], [/жестк/, 'kk'], [/упруг|пружин/, 'Es'], [/потенциальн/, 'Ep'], [/кинетическ\S*.*(наверх|в верхней|у вершин)/, 'Et'], [/кинетическ|энерги/, 'Eb'], [/высот/, 'H'], [/масс/, 'm'], [/скорост\S*.*(после толчка|наверх|у вершин|в верхней)/, 'vt'], [/скорост\S*.*(брош|броска|после удара|после толчка|начальн)/, 'v0'], [/скорост/, 'vb']],
+ defT:() => 'vb',
+ hint:'Запишите закон сохранения энергии: E_к внизу = E_к наверху + mgh (+ потери, если они есть).',
+ T:{
+  vb:{s:'v', u:'м/с', dim:'vel', d:'скорость внизу', uses:['m'], f:(p, g) => enS(p, g).vb, wrong:(p, g) => { const k = enS(p, g); return [[k.H != null ? Math.sqrt(2 * g * k.H) : NaN, 'Учтите и начальную скорость тела'], [k.H != null ? 2 * g * k.H : NaN, 'Не забудьте извлечь корень: v = √(2gh)']]; }},
+  vt:{s:'v', u:'м/с', dim:'vel', d:'скорость наверху', uses:['m'], f:(p, g) => enS(p, g).vt},
+  v0:{s:'v_0', u:'м/с', dim:'vel', d:'начальная скорость', uses:['m'], f:(p, g) => { const k = enS(p, g); return p.dir === 'down' ? k.vt : k.vb; }},
+  H:{s:'h', u:'м', dim:'len', d:'высота', uses:['m'], f:(p, g) => enS(p, g).H, wrong:(p, g) => { const k = enS(p, g); return [[k.Eb != null && k.m ? k.Eb / k.m : NaN, 'h = E/(mg) — не забудьте g']]; }},
+  Eb:{s:'E_к', u:'Дж', dim:'E', d:'кинетическая энергия', uses:[], f:(p, g) => { const k = enS(p, g); return k.Eb ?? (p.spring ? k.Es : null); }, wrong:(p, g) => { const k = enS(p, g); return [[k.m != null && k.vb != null ? k.m * k.vb ** 2 : NaN, 'E_к = mv²/2 — не потеряйте двойку'], [k.m != null && k.vb != null ? k.m * (k.vb * 3.6) ** 2 / 2 : NaN, 'Переведите скорость в м/с']]; }},
+  Et:{s:'E_к', u:'Дж', dim:'E', d:'кинетическая энергия наверху', uses:['m'], f:(p, g) => enS(p, g).Et},
+  Ep:{s:'E_p', u:'Дж', dim:'E', d:'потенциальная энергия', uses:['m'], f:(p, g) => { const k = enS(p, g); return k.Ep ?? (k.m != null && k.H != null ? k.m * g * k.H : k.Eb); }},
+  dEp:{s:'ΔE_p', u:'Дж', dim:'E', d:'изменение потенциальной энергии', uses:['m'], f:(p, g) => enS(p, g).dEp},
+  Es:{s:'E_p', u:'Дж', dim:'E', d:'энергия упругой деформации', uses:[], f:(p, g) => { const k = enS(p, g); return p.spring ? k.Es : k.Ep ?? (k.m != null && k.H != null ? k.m * g * k.H : k.Eb); }, wrong:(p, g) => { const k = enS(p, g); return [[k.kk != null && k.x != null ? k.kk * k.x ** 2 : NaN, 'E = kx²/2 — не потеряйте двойку'], [k.kk != null && k.x != null ? k.kk * k.x / 2 : NaN, 'Деформация входит в квадрате']]; }},
+  x:{s:'x', u:'м', dim:'len', d:'деформация', uses:[], f:(p, g) => enS(p, g).x},
+  kk:{s:'k', u:'Н/м', dim:'k', d:'жёсткость', uses:[], f:(p, g) => enS(p, g).kk},
+  m:{s:'m', u:'кг', dim:'m', d:'масса', uses:[], f:(p, g) => enS(p, g).m},
+ },
+ scene(p, key, g){
+  const k = enS(p, g), up = p.dir === 'up', H = 6, items = [], hill = /горк|наклон|склон|уклон|плоскост/.test(p._q || '') || true;
+  const vT = k.vt ?? 0, vB = k.vb ?? Math.sqrt(vT ** 2 + 2 * g * (k.H ?? 1));
+  const pts = []; for (let i = 0; i <= 24; i++){ const s = i / 24; pts.push([1 + 8 * s, H * (1 - s) * (1 - s) * 0.4 + H * (1 - s) * 0.6]); }
+  const path = up ? pts.slice().reverse() : pts;
+  items.push({t:'ground', x1:0, x2:12, y:0}, {t:'poly', pts:[[1, 0], ...pts.map(q => [q[0], q[1]]), [9, 0]], c:'light'}, {t:'dim', a:[0.4, 0], b:[0.4, H], label:'h'}, {t:'ball', id:'b', x:path[0][0], y:path[0][1] + 0.35, r:0.35, c:'gold'},
+   {t:'ebar', of:'b', what:'k', x:10.6, y:0, w:0.7, h:6, vmax:Math.max(vB, vT, 1e-9), hmax:H + 0.35, c:'blue', label:'E_к'}, {t:'ebar', of:'b', what:'p', x:11.6, y:0, w:0.7, h:6, vmax:Math.max(vB, vT, 1e-9), hmax:H + 0.35, c:'green', label:'E_p'});
+  const Td = 2.8;
+  if (p.vert){ items.splice(1, 1); items[2].x = 5; items[2].y = up ? 0.35 : H + 0.35; items.push({t:'line', dash:true, pts:[[5, 0], [5, H + 0.7]]}); const T2 = 2.4, as = 2 * H / (T2 * T2);
+   return {title:up ? 'Энергия при подъёме' : 'Энергия при падении', items, axes:[], T:T2 + 0.3, motions:[{id:'b', t:[0, T2], type:'kin', v:[0, up ? as * T2 : 0], a:[0, -as]}], vectors:[V0({on:'b', k:'v', s:'v', live:'v', len:1.6, d:'Скорость тела'})],
+    notes:['Столбики справа: синий — кинетическая энергия, зелёный — потенциальная', up ? 'При подъёме кинетическая энергия переходит в потенциальную' : 'При падении потенциальная энергия переходит в кинетическую', 'Без сопротивления воздуха сумма энергий не меняется: E_к + E_p = const']}; }
+  return {title:up ? 'Энергия при подъёме' : 'Энергия при спуске', items, axes:[], T:Td + 0.3,
+   motions:[{id:'b', t:[0, Td], type:'track', pts:path.map(q => [q[0], q[1] + 0.35])}],
+   vectors:[V0({on:'b', k:'v', s:'v', live:'v', len:1.6, d:'Скорость тела'})],
+   notes:['Столбики справа: синий — кинетическая энергия, зелёный — потенциальная', up ? 'При подъёме кинетическая энергия переходит в потенциальную' : 'При спуске потенциальная энергия переходит в кинетическую', 'Без трения сумма энергий не меняется: E_к + E_p = const']};
+ }});
+
+/* ---------- Hooke's law ---------- */
+const hkS = (p, g) => { const k = Object.assign({}, p.k); for (let i = 0; i < 4; i++){ if (k.m != null && k.F == null) k.F = k.m * g; if (k.F != null && k.x != null && k.k == null && k.x) k.k = k.F / k.x; if (k.k != null && k.x != null && k.F == null) k.F = k.k * k.x; if (k.F != null && k.k && k.x == null) k.x = k.F / k.k; } return k; };
+def({id:'hooke', name:'Закон Гука',
+ seeds:['На сколько сантиметров растянется пружина жёсткостью 1000 Н/м под действием силы 100 Н? Определите силу, под действием которой пружина жёсткостью 200 Н/м удлинится на 5 см.',
+  'Пружина одним концом прикреплена к опоре, к другому концу приложили силу 15 Н, при этом пружина растянулась на 2 см. Определите жёсткость пружины. Сила упругости, закон Гука.',
+  'К пружине подвесили груз массой 2 кг. На сколько растянется пружина жёсткостью 20000 Н/м?'],
+ read(Q){
+  const p = {k:{}}, given = [], miss = new Set(), k = p.k;
+  const kk = take(Q, 'k', null), F = take(Q, 'F', null), m = take(Q, 'm', null), x = take(Q, 'len', /растян|удлин|сжат|деформ|на\s*$/) || take(Q, 'len', null);
+  if (kk){ k.k = kk.si; given.push(gq('k', kk, 'жёсткость пружины')); } if (F){ k.F = F.si; given.push(gq('F', F, 'сила')); } if (m){ k.m = m.si; given.push(gq('m', m, 'масса груза')); } if (x){ k.x = x.si; given.push(gq('x', x, 'удлинение')); }
+  const xs = Q.qs.filter(q => q.dim === 'len'), Fs = Q.qs.filter(q => q.dim === 'F'), x2 = xs.find(q => q !== x && !q.used), F2 = Fs.find(q => q !== F && !q.used);
+  if (!kk && x && F && x2 && !/длин/.test(Q.question)){ x2.used = true; k.k = F.si / x.si; k.x = x2.si; delete k.F; given.push(gq('x_2', x2, 'новое удлинение')); }
+  else if (!kk && x && F && F2){ F2.used = true; k.k = F.si / x.si; k.F = F2.si; delete k.x; given.push(gq('F_2', F2, 'новая сила')); }
+  const ad = Q.lo.match(/добав\S*\s+(?:ещ\S*\s+)?(одного|двух|трех|четырех|\d+)\s+(?:таких\s+же\s+)?груз/);
+  if (ad && m && x && !kk){ const n = {одного:1, двух:2, трех:3, четырех:4}[ad[1]] ?? +ad[1], m2 = Q.qs.find(q => q.dim === 'm' && q !== m), add = n * (m2 ? m2.si : m.si); if (m2) m2.used = true; k.k = m.si * Q.g / x.si; k.F = (m.si + add) * Q.g; delete k.x; delete k.m; given.push({s:'Δm', v:nf(add) + ' кг', d:'добавленные грузы'}); }
+  if (!/пружин/.test(Q.lo)) miss.add('spring');
+  given.push(gG(Q)); return {p, given, miss};
+ },
+ targets:[[/(какова|определите|найдите|чему равна)\s+(\S+\s+)?жестк|жесткост\S*\s*\?/, 'k'], [/(определите|найдите|чему равн\S*|какова|каков)\s+(\S+\s+)?(модуль\s+)?сил|как\S*\s+сил\S*\s|с\s+какой\s+сил/, 'F'], [/растян|удлин|сжат|деформ|на какую величину|на сколько/, 'x'], [/сил/, 'F'], [/жестк/, 'k']],
+ defT:() => 'x',
+ hint:'Закон Гука: F = k·x. Удлинение переведите в метры.',
+ T:{
+  x:{s:'x', u:'м', dim:'len', d:'удлинение пружины', uses:[], f:(p, g) => hkS(p, g).x, wrong:(p, g) => { const k = hkS(p, g); return [[k.F != null && k.k != null ? k.F * k.k : NaN, 'x = F/k — делить, а не умножать']]; }},
+  F:{s:'F', u:'Н', dim:'F', d:'сила упругости', uses:[], f:(p, g) => hkS(p, g).F, wrong:(p, g) => { const k = hkS(p, g); return [[k.k != null && k.x != null ? k.k * k.x * 100 : NaN, 'Переведите удлинение из сантиметров в метры']]; }},
+  k:{s:'k', u:'Н/м', dim:'k', d:'жёсткость', uses:[], f:(p, g) => hkS(p, g).k},
+ },
+ scene(p, key, g){
+  return {title:'Закон Гука: F = kx', T:2.4, axes:[],
+   items:[{t:'poly', pts:[[3.6, 8], [6.4, 8], [6.4, 8.4], [3.6, 8.4]], hatch:true}, {t:'spring', a:[5, 8], b:'b:top', n:10, label:'k'}, {t:'line', pts:[[6.4, 3.6], [7.4, 3.6]], dash:true}, {t:'box', id:'b', x:5, y:3.6, w:1.4, h:1.2, c:'metal', label:'m'}, {t:'dim', a:[7.2, 3.6 + 0.6], b:[7.2, 3.6 + 0.6 - 1.4], label:'x', when:[1.6, 99]}],
+   motions:[{id:'b', t:[0, 1.6], type:'move', to:[5, 2.2]}],
+   vectors:[V0({on:'b', off:[0, 0.6], k:'F', s:'F_упр', angle:90, len:1.5, when:[1.6, 99], d:'Сила упругости — против деформации, F = k·x', px:'0', py:'kx'}), V0({on:'b', k:'F', s:'mg', angle:-90, len:1.5, d:'Сила тяжести груза (или внешняя сила)', px:'0', py:'−mg'})],
+   notes:['Пружина растягивается, пока сила упругости не уравновесит груз', 'Сила упругости пропорциональна удлинению: F = k·x', 'Удлинение — в метрах, жёсткость — в Н/м']};
+ }});
+
+/* ---------- Ampere force on a conductor ---------- */
+const amS = p => { const s = Math.sin((p.al ?? 90) * D2R), k = Object.assign({}, p.k); for (let i = 0; i < 3; i++){ if (k.B != null && k.I != null && k.L != null && k.F == null) k.F = k.B * k.I * k.L * s; if (k.F != null && k.I != null && k.L != null && k.B == null) k.B = k.F / (k.I * k.L * s); if (k.F != null && k.B != null && k.L != null && k.I == null) k.I = k.F / (k.B * k.L * s); if (k.F != null && k.B != null && k.I != null && k.L == null) k.L = k.F / (k.B * k.I * s); } return k; };
+def({id:'ampere', name:'Сила Ампера',
+ seeds:['Прямолинейный проводник длиной 0,5 м, по которому течёт ток 6 А, находится в однородном магнитном поле с индукцией 0,2 Тл под углом 30° к вектору индукции. Какова сила, действующая на проводник?',
+  'На проводник с током в магнитном поле действует сила Ампера 12 Н. Определите модуль индукции магнитного поля. Сила тока в проводнике, длина проводника.'],
+ read(Q){
+  const p = {k:{}}, given = [], miss = new Set(), k = p.k, B = take(Q, 'B', null), I = take(Q, 'I', null), L = take(Q, 'len', /длин|проводник|участ/) || take(Q, 'len', null), F = take(Q, 'F', null), a = take(Q, 'ang', null);
+  if (B){ k.B = B.si; given.push(gq('B', B, 'индукция поля')); } if (I){ k.I = I.si; given.push(gq('I', I, 'сила тока')); } if (L){ k.L = L.si; given.push(gq('L', L, 'длина проводника')); } if (F){ k.F = F.si; given.push(gq('F_A', F, 'сила Ампера')); }
+  p.al = a ? a.si : 90; given.push(a ? gq('α', a, 'угол между проводником и B') : {s:'α', v:'90°', d:'проводник перпендикулярен линиям индукции'});
+  if (!/проводник/.test(Q.lo)) miss.add('cond');
+  return {p, given, miss};
+ },
+ targets:[[/индукци/, 'B'], [/сил\S*\s+тока|(^|\s)ток[ауе]?(\s|$|\?)/, 'I'], [/длин/, 'L'], [/сил/, 'F']],
+ defT:() => 'F',
+ hint:'Сила Ампера: F = B·I·L·sin α, где α — угол между проводником и вектором индукции.',
+ T:{
+  F:{s:'F_A', u:'Н', dim:'F', d:'сила Ампера', uses:[], f:p => amS(p).F, wrong:p => { const k = amS(p); return [[k.B * k.I * k.L, 'Учтите угол: F = BIL·sin α'], [k.B * k.I * k.L * Math.cos((p.al ?? 90) * D2R), 'Нужен синус угла между проводником и B, а не косинус']]; }},
+  B:{s:'B', u:'Тл', dim:'B', d:'индукция поля', uses:[], f:p => amS(p).B}, I:{s:'I', u:'А', dim:'I', d:'сила тока', uses:[], f:p => amS(p).I}, L:{s:'L', u:'м', dim:'len', d:'длина проводника', uses:[], f:p => amS(p).L},
+ },
+ scene(p){
+  const a = p.al ?? 90;
+  return {title:'Проводник с током в магнитном поле', T:2.4, axes:[],
+   items:[{t:'field', kind:'B', box:[-1, -2.5, 9, 4.5], dir:'in'}, {t:'line', pts:[[0.5, 1], [7.5, 1]], w:4, c:'orange'}, {t:'pt', id:'c', x:4, y:1}, TX(4, -1.8, 'B направлено от нас (⊗)')],
+   motions:[{id:'c', t:[0.4, 2.4], type:'kin', v:[0, 0], a:[0, 0.3]}],
+   vectors:[V0({at:[1.6, 1.5], k:'I', s:'I', angle:0, len:1.4, d:'Ток в проводнике'}), V0({on:'c', k:'F', s:'F_A', angle:90, len:2, d:'Сила Ампера — по правилу левой руки, перпендикулярна и току, и B'})],
+   notes:['Правило левой руки: линии B входят в ладонь, четыре пальца — по току, большой палец — сила', 'F = B·I·L·sin α; здесь угол между проводником и B равен ' + a + '°', 'Если проводник параллелен B, сила равна нулю']};
+ }});
+
+/* ---------- current: charge, work, heat, power ---------- */
+function cuS(p){
+  const k = Object.assign({}, p.k), e = 1.6e-19, set = (n, v) => { if (k[n] == null && v != null && Number.isFinite(v)) k[n] = v; };
+  for (let i = 0; i < 8; i++){
+    if (k.I != null && k.t != null) set('q', k.I * k.t); if (k.q != null && k.t) set('I', k.q / k.t); if (k.q != null && k.I) set('t', k.q / k.I); if (k.N != null) set('q', k.N * e); if (k.q != null) set('N', k.q / e);
+    if (k.U != null && k.I != null) set('P', k.U * k.I); if (k.I != null && k.R != null) { set('P', k.I ** 2 * k.R); set('U', k.I * k.R); } if (k.U != null && k.R) { set('P', k.U ** 2 / k.R); set('I', k.U / k.R); }
+    if (k.P != null && k.U) set('I', k.P / k.U); if (k.P != null && k.I) set('U', k.P / k.I); if (k.U != null && k.I) set('R', k.U / k.I); if (k.P != null && k.U != null && k.P) set('R', k.U ** 2 / k.P);
+    if (k.P != null && k.t != null) set('A', k.P * k.t); if (k.A != null && k.t) set('P', k.A / k.t); if (k.A != null && k.P) set('t', k.A / k.P);
+    if (k.A != null && k.I != null && k.t) set('R', k.A / (k.I ** 2 * k.t));
+  }
+  return k;
+}
+def({id:'current', name:'Работа и мощность тока',
+ seeds:['Сила тока в проводнике постоянна и равна 0,5 А. Какой заряд пройдёт по проводнику за 20 минут? Сколько электронов проходит через поперечное сечение проводника?',
+  'Электрический чайник мощностью 2,2 кВт рассчитан на напряжение 220 В. Определите силу тока в нагревательном элементе. На цоколе лампы написано: «220 В, 60 Вт».',
+  'Какое количество теплоты выделится за 20 минут работы паяльника, если напряжение 220 В, а сила тока 1,2 А? Закон Джоуля — Ленца. Работа электрического тока, плавкий предохранитель.'],
+ read(Q){
+  const lo = Q.lo, p = {k:{}}, given = [], miss = new Set(), k = p.k, qs = Q.qs;
+  const add = (dim, key, s, d) => { const q = qs.find(q => q.dim === dim && !q.used); if (q){ q.used = true; k[key] = q.si; given.push(gq(s, q, d)); } };
+  add('I', 'I', 'I', 'сила тока'); add('U', 'U', 'U', 'напряжение'); add('R', 'R', 'R', 'сопротивление'); add('time', 't', 't', 'время'); add('P', 'P', 'P', 'мощность'); add('q', 'q', 'q', 'заряд'); add('E', 'A', 'A', 'работа (количество теплоты)');
+  const kwh = lo.match(/(\d+(?:[.,]\d+)?)\s*квт\s*[·*]?\s*ч/); if (kwh){ k.A = parseFloat(kwh[1].replace(',', '.')) * 3.6e6; given.push({s:'A', v:kwh[0], d:'показания счётчика'}); }
+  const ne = qs.find(q => !q.dim && !q.used && /электрон/.test(q.after.slice(0, 15))), ne2 = lo.match(/(\d+(?:[.,]\d+)?\s*[·*]\s*)?10\s*\^?\s*\(?(\d{1,2})\)?\s+электрон/);
+  if (ne2){ k.N = (ne2[1] ? parseFloat(ne2[1].replace(',', '.')) : 1) * 10 ** +ne2[2]; given.push({s:'N', v:ne2[0].replace(/\s*электрон.*/, ''), d:'число электронов'}); } else if (ne){ ne.used = true; k.N = ne.val; given.push({s:'N', v:ne.str, d:'число электронов'}); }
+  const dv = lo.match(/подели\S*\s+на\s+10\s*\^?\s*\(?(\d{1,2})/); if (dv) p.div = 10 ** +dv[1];
+  if (!/ток|напряжени|электр|мощност|ламп|чайник|предохранит|спирал|резистор/.test(lo)) miss.add('el');
+  return {p, given, miss};
+ },
+ targets:[[/(чему равно|каково|найдите|определите)\s+время|за сколько|сколько секунд|через сколько/, 't'], [/сколько электронов|число электронов/, 'N'], [/(определите|найдите|какова|чему равна)\s+(\S+\s+)?сил\S*\s+тока|сил\S*\s+тока\s+(в|потребля|через)/, 'I'], [/заряд/, 'q'], [/мощност/, 'P'], [/теплот|работ|энерги/, 'A'], [/сопротивлени/, 'R'], [/напряжени/, 'U'], [/сил\S*\s+тока|показани|ток/, 'I'], [/врем|сколько секунд|за сколько/, 't']],
+ defT:() => 'P',
+ hint:'Связи: q = I·t, P = U·I = I²R = U²/R, A = Q = P·t. Время переведите в секунды.',
+ T:{
+  q:{s:'q', u:'Кл', dim:'q', d:'заряд', uses:[], f:p => cuS(p).q, wrong:p => { const k = cuS(p); return [[k.I != null && k.t != null ? k.I * k.t / 60 : NaN, 'Время нужно перевести в секунды']]; }},
+  N:{s:'N', u:'', dim:null, d:'число электронов', uses:[], f:p => { const n = cuS(p).N; return n != null && p.div ? n / p.div : n; }},
+  I:{s:'I', u:'А', dim:'I', d:'сила тока', uses:[], f:p => cuS(p).I, wrong:p => { const k = cuS(p); return [[k.P != null && k.U != null ? k.U / k.P : NaN, 'I = P/U — мощность в числителе']]; }},
+  U:{s:'U', u:'В', dim:'U', d:'напряжение', uses:[], f:p => cuS(p).U}, R:{s:'R', u:'Ом', dim:'R', d:'сопротивление', uses:[], f:p => cuS(p).R},
+  P:{s:'P', u:'Вт', dim:'P', d:'мощность', uses:[], f:p => cuS(p).P}, A:{s:'A', u:'Дж', dim:'E', d:'работа тока (количество теплоты)', uses:[], f:p => cuS(p).A, wrong:p => { const k = cuS(p); return [[k.P != null && k.t != null ? k.P * k.t / 60 : NaN, 'Время нужно перевести в секунды']]; }},
+  t:{s:'t', u:'с', dim:'time', d:'время', uses:[], f:p => cuS(p).t},
+ },
+ scene(){
+  const loop = [[0, 0], [0, 5], [9, 5], [9, 0], [0, 0]], items = [{t:'line', pts:[[0, 1.6], [0, 0], [9, 0], [9, 5], [6, 5]]}, {t:'line', pts:[[3, 5], [0, 5], [0, 3.4]]}, {t:'el', kind:'bat', a:[0, 1.6], b:[0, 3.4], label:'U'}, {t:'el', kind:'R', a:[3, 5], b:[6, 5], label:'R'}, {t:'level', x:3.1, y:5.35, w:2.8, h:0, h2:0.7, span:[0, 3], c:'orange'}, TX(4.5, 6.6, 'резистор нагревается: Q = I²Rt')], motions = [];
+  for (let i = 0; i < 6; i++){ const id = 'e' + i, sh = i / 6, pts = []; for (let j = 0; j <= 4; j++) pts.push(loop[(j) % 5]); items.push({t:'ball', id, x:0, y:0, r:0.1, c:'blue'}); const L = 28, st = sh * L, P = (d) => { d = ((d % L) + L) % L; if (d < 5) return [0, d]; if (d < 14) return [d - 5, 5]; if (d < 19) return [9, 5 - (d - 14)]; return [9 - (d - 19), 0]; }; const tr = []; for (let j = 0; j <= 28; j++) tr.push(P(st + j * 0.5)); motions.push({id, t:[0, 3], type:'track', pts:tr}); }
+  return {title:'Работа и мощность тока', items, motions, axes:[], T:3,
+   vectors:[V0({at:[1.5, 5], k:'I', s:'I', angle:0, len:1, d:'Ток — направленное движение зарядов; за время t проходит заряд q = It'})],
+   notes:['Синие точки — заряды: за время t через проводник проходит заряд q = I·t', 'Мощность тока P = U·I, работа (теплота) — A = P·t', 'Время в формулах — в секундах, мощность — в ваттах']};
+ }});
+
+/* ---------- kinematics: equations of motion, relative and average speed ---------- */
+function moS(p){
+  const k = Object.assign({}, p.k), set = (n, v) => { if (k[n] == null && v != null && Number.isFinite(v)) k[n] = v; };
+  if (p.eq){ const {x0, v0, a} = p.eq; set('x0', x0); set('v0', v0); set('a', a); if (k.t != null){ set('v', v0 + a * k.t); set('x', x0 + v0 * k.t + a * k.t * k.t / 2); } if (a) set('tstop', -v0 / a); }
+  if (p.meet){ const [a, b] = p.meet; if (a.v !== b.v){ const t = (b.x0 - a.x0) / (a.v - b.v); set('tm', t); set('xm', a.x0 + a.v * t); } }
+  if (p.rel){ const [v1, v2] = p.rel.vs; if (v1 != null && v2 != null) set('vr', p.rel.mode === 'with' ? v1 + v2 : p.rel.mode === 'against' ? Math.abs(v1 - v2) : Math.hypot(v1, v2)); }
+  if (p.avg){ const [v1, v2] = p.avg.vs; if (v1 != null && v2 != null) set('vavg', p.avg.mode === 'dist' ? 2 * v1 * v2 / (v1 + v2) : (v1 + v2) / 2); }
+  for (let i = 0; i < 5; i++){ const {v0, v, a, t, s} = k;
+    if (v0 != null && a != null && t != null){ set('v', v0 + a * t); set('s', v0 * t + a * t * t / 2); }
+    if (v0 != null && v != null && t) set('a', (v - v0) / t); if (v0 != null && v != null && a) set('t', (v - v0) / a);
+    if (v0 != null && v != null && a) set('s', (v * v - v0 * v0) / (2 * a)); if (v0 != null && a != null && s != null) set('v', Math.sqrt(Math.max(0, v0 * v0 + 2 * a * s)));
+    if (v0 != null && v != null && t != null) set('s', (v0 + v) / 2 * t); if (v0 != null && v != null && s) set('a', (v * v - v0 * v0) / (2 * s)); if (s != null && t && v0 != null) set('a', 2 * (s - v0 * t) / (t * t)); }
+  return k;
+}
+def({id:'motion', name:'Уравнение движения',
+ seeds:['Зависимость координаты тела от времени имеет вид x = 5 + 2t + 4t². Чему равна скорость тела в момент времени t = 2 с? Через сколько секунд проекция скорости станет равной нулю?',
+  'Движение двух велосипедистов задано уравнениями x1 = 2t и x2 = 100 − 8t. Найдите координату места встречи. Пловец плывёт по течению реки: скорость пловца относительно воды и скорость течения.',
+  'Велосипедист проехал расстояние между пунктами со скоростью 15 км/ч, обратно ехал вдвое медленнее. Какова средняя скорость на всём пути? Автомобиль разгоняется с ускорением 2 м/с² из состояния покоя.'],
+ read(Q){
+  const lo = Q.lo.replace(/\s+в\s+квадрате/g, '^2').replace(/\^\s*\(?\s*2\s*\)?/g, '^2'), p = {k:{}}, given = [], miss = new Set(), k = p.k, qs = Q.qs;
+  const poly = s => { s = s.replace(/\s+/g, '').replace(/[−–]/g, '-').replace(/,/g, '.'); let x0 = 0, v0 = 0, a2 = 0; for (const m of s.matchAll(/([+-]?)(\d*\.?\d*)(t\^2|t)?/g)){ if (!m[0] || (m[2] === '' && !m[3])) continue; const c = (m[1] === '-' ? -1 : 1) * (m[2] === '' ? 1 : +m[2]); if (m[3] === 't^2') a2 += c; else if (m[3] === 't') v0 += c; else x0 += c; } return {x0, v0, a:2 * a2}; };
+  const eqs = [...lo.matchAll(/(?:^|[\s(:])(?:x|s)\s*_?\s*(\d)?\s*=\s*([-+\d.,\st^]+?t[-+\d.,\st^]*)(?=\s*(?:\(|[.,;]\s|\.|$|,\s|\s[а-я]))/g)];
+  if (eqs.length >= 2){ p.meet = eqs.slice(0, 2).map(m => { const e = poly(m[2]); return {x0:e.x0, v:e.v0}; }); given.push({s:'x_1(t)', v:eqs[0][2].trim(), d:'первое тело'}, {s:'x_2(t)', v:eqs[1][2].trim(), d:'второе тело'}); }
+  else if (eqs.length === 1){ p.eq = poly(eqs[0][2]); given.push({s:'x(t)', v:eqs[0][2].trim(), d:'уравнение движения'}); }
+  const vs = qs.filter(q => q.dim === 'vel' && !q.used);
+  if (/течени|река\s+течет|течет\s+со|течение/.test(lo) && vs.length >= 2){ vs.forEach(q => q.used = true); p.rel = {vs:[vs[0].si, vs[1].si], mode:/по течени/.test(lo) ? 'with' : /против течени/.test(lo) ? 'against' : 'perp'}; given.push(gq('v_1', vs[0], 'скорость относительно воды'), gq('v_2', vs[1], 'скорость течения')); }
+  else if (/средн\S*\s+(путев\S*\s+)?скорост/.test(lo) && vs.length){ vs.forEach(q => q.used = true); const v2 = vs[1] ? vs[1].si : /вдвое медленн|в 2 раза медленн/.test(lo) ? vs[0].si / 2 : /вдвое быстр/.test(lo) ? vs[0].si * 2 : null; p.avg = {vs:[vs[0].si, v2], mode:/половин\S*\s+времен/.test(lo) ? 'time' : 'dist'}; given.push(gq('v_1', vs[0], 'скорость на первом участке')); }
+  else { for (const q of vs){ q.used = true; if ((/начальн|из состояния|со скорост/.test(q.ctx.slice(-40)) || /(^|\s)от\s*$/.test(q.ctx.slice(-6))) && !/(^|\s)до\s*$/.test(q.ctx.slice(-6)) && k.v0 == null){ k.v0 = q.si; given.push(gq('v_0', q, 'начальная скорость')); } else if (k.v == null){ k.v = q.si; given.push(gq('v', q, 'скорость')); } } }
+  if (/из состояния покоя|без начальн|трогается|начинает разгон|начальн\S*\s+скорост\S*\s+(\S+\s+)?(равн\S*\s+)?(нулю|0(?![.,]?\d))/.test(lo) && k.v0 == null && !p.eq) k.v0 = 0;
+  const dv = lo.match(/скорост\S*\s+(\S+\s+){0,3}(увеличил|изменил|возросл|уменьшил)\S*\s+на\s+(\d+(?:[.,]\d+)?)\s*м\/с/); if (dv && !p.eq){ k.v0 = 0; k.v = parseFloat(dv[3].replace(',', '.')); }
+  const a = take(Q, 'acc', null); if (a){ k.a = (/тормож|замедл/.test(lo) ? -1 : 1) * a.si; given.push(gq('a', a, 'ускорение')); }
+  const t = qs.find(q => q.dim === 'time' && !q.used); if (t){ t.used = true; k.t = t.si; given.push(gq('t', t, 'момент времени')); }
+  const s = take(Q, 'len', null); if (s){ k.s = s.si; given.push(gq('s', s, 'путь')); }
+  if (!p.eq && !p.meet && !p.rel && !p.avg && k.a == null) miss.add('eq');
+  return {p, given, miss};
+ },
+ targets:[[/средн/, 'vavg'], [/относительно\s+(берег|земл|вод)/, 'vr'], [/места встречи|координат\S*\s+(места\s+)?встреч/, 'xm'], [/время встреч|через сколько.*встрет/, 'tm'], [/через сколько|какое время|в какой момент|за какое время|сколько секунд|сколько времени|длил/, 'tt'], [/длин/, 's'], [/ускорени/, 'a'], [/координат/, 'x'], [/путь|расстояни|пройд/, 's'], [/скорост/, 'v']],
+ defT:() => 'v',
+ hint:'Сравните уравнение с x = x₀ + v₀t + at²/2: так находятся x₀, v₀ и a. Скорость: v = v₀ + at.',
+ T:{
+  v:{s:'v', u:'м/с', dim:'vel', d:'скорость', uses:[], f:p => moS(p).v, wrong:p => { const k = moS(p); return [[p.eq && k.t != null ? p.eq.v0 + p.eq.a / 2 * k.t : NaN, 'Коэффициент при t² — это a/2, а не a']]; }},
+  vr:{s:'v', u:'м/с', dim:'vel', d:'скорость относительно берега', uses:[], f:p => moS(p).vr}, vavg:{s:'v_ср', u:'м/с', dim:'vel', d:'средняя скорость', uses:[], f:p => moS(p).vavg, wrong:p => { const [a, b] = p.avg ? p.avg.vs : [0, 0]; return [[(a + b) / 2, 'Средняя скорость — весь путь, делённый на всё время, а не среднее скоростей']]; }},
+  xm:{s:'x', u:'м', dim:'len', d:'координата встречи', uses:[], f:p => moS(p).xm}, tm:{s:'t', u:'с', dim:'time', d:'время встречи', uses:[], f:p => moS(p).tm},
+  tt:{s:'t', u:'с', dim:'time', d:'время', uses:[], f:p => { const k = moS(p); return p.meet ? k.tm : p.eq ? k.tstop : k.t; }},
+  a:{s:'a', u:'м/с²', dim:'acc', d:'ускорение', uses:[], f:p => moS(p).a, wrong:p => [[p.eq ? p.eq.a / 2 : NaN, 'Коэффициент при t² — это a/2; ускорение вдвое больше']]},
+  x:{s:'x', u:'м', dim:'len', d:'координата', uses:[], f:p => moS(p).x}, s:{s:'s', u:'м', dim:'len', d:'путь', uses:[], f:p => moS(p).s},
+ },
+ scene(p){
+  const k = moS(p), x0 = p.eq ? p.eq.x0 : 0, v0 = p.eq ? p.eq.v0 : k.v0 ?? 1, a = p.eq ? p.eq.a : k.a ?? 0, T = Math.max(2, Math.min(6, k.t ? k.t * 1.3 : 4));
+  const xs = []; for (let i = 0; i <= 20; i++){ const tt = T * i / 20; xs.push(x0 + v0 * tt + a * tt * tt / 2); }
+  const lo = Math.min(...xs, 0), hi = Math.max(...xs, 1), sc = 12 / (hi - lo || 1), X0 = (x0 - lo) * sc;
+  const items = [{t:'arr', a:[-0.5, 0], b:[13, 0]}, TX(13.2, -0.6, 'x, м')];
+  for (let i = 0; i <= 6; i++){ const xv = lo + (hi - lo) * i / 6; items.push({t:'line', pts:[[(xv - lo) * sc, -0.15], [(xv - lo) * sc, 0.15]]}, TX((xv - lo) * sc, -0.7, nf(+xv.toPrecision(3)))); }
+  items.push({t:'path', of:'b', grow:true}, {t:'ball', id:'b', x:X0, y:0.6, r:0.35, c:'gold'});
+  const motions = p.meet ? [] : [{id:'b', t:[0, T], type:'kin', v:[v0 * sc, 0], a:[a * sc, 0]}];
+  if (p.meet){ const [A, Bm] = p.meet, lo2 = Math.min(A.x0, Bm.x0, k.xm ?? 0), hi2 = Math.max(A.x0, Bm.x0, k.xm ?? 1), s2 = 12 / (hi2 - lo2 || 1), Tm = Math.max(1, k.tm ?? 3); items.splice(2); items.push({t:'ball', id:'A', x:(A.x0 - lo2) * s2, y:0.6, r:0.3, c:'blue', label:'1'}, {t:'ball', id:'B', x:(Bm.x0 - lo2) * s2, y:0.6, r:0.3, c:'red', label:'2'}); motions.push({id:'A', t:[0, 3], type:'kin', v:[A.v * s2 * Tm / 3, 0], a:[0, 0]}, {id:'B', t:[0, 3], type:'kin', v:[Bm.v * s2 * Tm / 3, 0], a:[0, 0]}); return {title:'Встреча двух тел', items, motions, axes:[], T:3.2, vectors:[], notes:['В момент встречи координаты тел равны: x₁(t) = x₂(t)', 'Каждое тело движется равномерно — смотрите на коэффициент при t']}; }
+  return {title:'Движение вдоль оси x', items, motions, axes:[], T:T + 0.2,
+   vectors:[V0({on:'b', off:[0, 0.8], k:'v', s:'v', live:'v', len:2, d:'Скорость тела — меняется, если есть ускорение'}), ...(a ? [V0({on:'b', off:[0, 1.5], k:'a', s:'a', angle:a > 0 ? 0 : 180, len:1.2, d:'Ускорение — постоянно'})] : [])],
+   notes:['Координата меняется по закону x = x₀ + v₀t + at²/2', 'Скорость меняется по закону v = v₀ + at', 'Числа под осью — координаты в метрах']};
+ }});
+
+/* ---------- Newton's second law, weight in a lift ---------- */
+const nwS = (p, g) => { const k = Object.assign({}, p.k); if (p.press){ const {M, m, a} = p.press; return Object.assign(k, {F:(M + m) * g + m * a}); } if (p.sym){ const {F, M, A} = p.sym, rt = ([x, y]) => x && y && x.sym === y.sym ? y.v / x.v : null, rF = rt(F), rM = rt(M), rA = rt(A); return Object.assign(k, {a:A[0] && rF != null && rM ? A[0].v * rF / rM : null, m:M[0] && !M[0].sym && rF != null && rA ? M[0].v * rF / rA : null, F:F[0] && !F[0].sym && rM != null && rA != null ? F[0].v * rM * rA : null}); } if (p.two){ const t = p.two, F1 = t.F1 ?? (t.m1 != null && t.a1 != null ? t.m1 * t.a1 : null), F2 = t.F2 ?? (F1 != null && t.kF ? F1 * t.kF : t.kF ? null : F1), aS = t.same && t.m1 && F1 != null ? F1 / t.m1 : null, a2 = t.a2 ?? aS; return Object.assign(k, {m:F2 != null && a2 ? F2 / a2 : null, F:t.m2 != null && a2 != null ? t.m2 * a2 : F2, a:F2 != null && t.m2 ? F2 / t.m2 : a2}); } for (let i = 0; i < 4; i++){ if (k.F2 != null && k.F1 != null && k.F == null) k.F = Math.hypot(k.F1, k.F2); if (k.m != null && k.a != null && k.F == null && !p.lift) k.F = k.m * k.a; if (k.F != null && k.a && k.m == null) k.m = k.F / k.a; if (k.F != null && k.m && k.a == null) k.a = k.F / k.m; } if (p.lift && k.m != null && k.a != null) k.P = k.m * (g + p.lift * k.a); return k; };
+def({id:'newton', name:'Второй закон Ньютона',
+ seeds:['На полу лифта, разгоняющегося вверх с ускорением 1 м/с², лежит груз массой 5 кг. Каков вес этого груза?',
+  'В инерциальной системе отсчёта сила 16 Н сообщает телу массой 4 кг ускорение. Чему равно ускорение? Равнодействующая сила, второй закон Ньютона F = ma.',
+  'К телу массой 2 кг приложены две взаимно перпендикулярные силы 3 Н и 4 Н. С каким ускорением движется тело?'],
+ read(Q){
+  const lo = Q.lo, p = {k:{}}, given = [], miss = new Set(), k = p.k;
+  const m = take(Q, 'm', null), a = take(Q, 'acc', null), Fs = Q.qs.filter(q => q.dim === 'F' && !q.used);
+  if (m){ k.m = m.si; given.push(gq('m', m, 'масса')); } if (a){ k.a = a.si; given.push(gq('a', a, 'ускорение')); }
+  if ((/перпендикуляр/.test(lo) || /угол\s+между\s+(\S+\s+){0,2}(сил|нит|ними|вектор)\S*\s+(\S+\s+)?(равен\s+|составляет\s+)?90/.test(lo)) && Fs.length >= 2){ Fs.slice(0, 2).forEach(q => q.used = true); k.F1 = Fs[0].si; k.F2 = Fs[1].si; given.push(gq('F_1', Fs[0], 'первая сила'), gq('F_2', Fs[1], 'вторая сила')); } else if (Fs[0]){ Fs[0].used = true; k.F = Fs[0].si; given.push(gq('F', Fs[0], 'равнодействующая сила')); }
+  if (/лифт/.test(lo)) p.lift = /(разгон\S*|ускорени\S*)\s+(\S+\s+){0,3}вверх|вверх\S*\s+(\S+\s+){0,3}разгон|тормоз\S*\s+(\S+\s+){0,4}(при\s+)?(спуск|движени\S*\s+вниз)|вниз\S*\s+(\S+\s+){0,3}тормоз/.test(lo) ? 1 : -1;
+  const ms = Q.qs.filter(q => q.dim === 'm'), as = Q.qs.filter(q => q.dim === 'acc'), Fall = Q.qs.filter(q => q.dim === 'F');
+  if (ms.length + as.length + Fall.length >= 3 && /так\S*\s+же\s+ускорени|другому\s+телу|телу\s+масс\S*\s+\d|вдвое\s+больш\S*\s+сил|в\s+\d+(?:[.,]\d+)?\s+раз\S*\s+больш\S*\s+сил/.test(lo)){ const kF = /вдвое\s+больш\S*\s+сил/.test(lo) ? 2 : (lo.match(/в\s+(\d+(?:[.,]\d+)?)\s+раз\S*\s+больш\S*\s+сил/) || [])[1]; const same = /так\S*\s+же\s+ускорени/.test(lo); p.two = {m1:ms[0]?.si, m2:ms[1]?.si, a1:as[0]?.si, a2:as[1]?.si ?? (same ? as[0]?.si : null), F1:Fall[0]?.si, F2:Fall[1]?.si, kF:kF ? +String(kF).replace(',', '.') : null, same}; }
+  if (!p.two && /сообща/.test(lo) && /(масс\S*|телу|тела)\s+(\d+(?:[.,]\d+)?\s*)?m(?![a-zа-я_\d])|сил\S*\s+(\d+(?:[.,]\d+)?\s*)?f(?![a-zа-я\d])/.test(lo)){
+    const num = x => parseFloat(String(x).replace(',', '.')), q0 = Q.qStart, st = [lo.slice(0, q0), lo.slice(q0)], inSt = (q, i) => i ? q.st >= q0 : q.st < q0;
+    const symF = (w, i) => { const r = w.match(/(вдвое|втрое|вчетверо|в\s+(\d+(?:[.,]\d+)?)\s+раз\S*)\s+(бо|мен)\S*\s+сил/); if (r){ const f = r[2] ? num(r[2]) : {вдвое:2, втрое:3, вчетверо:4}[r[1]]; return {v:r[3] === 'бо' ? f : 1 / f, sym:true}; } const j = w.search(/сил/); if (j < 0) return i ? {v:1, sym:true} : {v:1, sym:true}; const s = w.slice(j, j + 70).replace(/(телу|тела|масс|ускорен).*/, ''); const Fn = Q.qs.find(q => q.dim === 'F' && inSt(q, i)); if (Fn) return {v:Fn.si, sym:false}; let m = s.match(/(?:^|\s)(\d+(?:[.,]\d+)?)?\s*f\s*(?:_?\s*\d)?\s*(?:\/\s*(\d+(?:[.,]\d+)?))?(?![a-zа-я])/); if (m) return {v:(m[1] ? num(m[1]) : 1) / (m[2] ? num(m[2]) : 1), sym:true}; m = s.match(/(?:равн\S*|сил\S*)\s+(\d+(?:[.,]\d+)?)\s*(?=[,.?]|\s+(в|а|и)\s|$)/); return {v:m ? num(m[1]) : 1, sym:true}; };
+    const symM = (w, i) => { const mq = Q.qs.find(q => q.dim === 'm' && inSt(q, i)); if (mq) return {v:mq.si, sym:false}; const m = w.match(/(?:масс\S*|телу|тела)\s+(\d+(?:[.,]\d+)?)?\s*m\s*(?:\/\s*(\d+(?:[.,]\d+)?))?(?![a-zа-я_\d=])/); return m ? {v:(m[1] ? num(m[1]) : 1) / (m[2] ? num(m[2]) : 1), sym:true} : null; };
+    const symA = (w, i) => { const aq = Q.qs.find(q => q.dim === 'acc' && inSt(q, i)); if (aq) return {v:aq.si, sym:false}; const r = w.match(/(вдвое|втрое|вчетверо|в\s+(\d+(?:[.,]\d+)?)\s+раз\S*)\s+(бо|мен)\S*\s+ускорени/); if (r){ const f = r[2] ? num(r[2]) : {вдвое:2, втрое:3, вчетверо:4}[r[1]]; return {v:r[3] === 'бо' ? f : 1 / f, sym:true}; } const m = w.match(/(?:^|\s)(\d+(?:[.,]\d+)?)?\s*a(?![a-zа-я_\d])/); return m ? {v:m[1] ? num(m[1]) : 1, sym:true} : null; };
+    p.sym = {F:st.map(symF), M:st.map(symM), A:st.map(symA)}; given.push({s:'', v:'F = ma', d:'сравниваем два случая'});
+  }
+  if (/давит|действует\s+на\s+(пол|помост)/.test(Q.question) && ms.length >= 2 && as.length){ p.press = {M:ms[0].si, m:ms[1].si, a:as[0].si}; given.push(gq('m_2', ms[1], 'масса груза')); }
+  if (!m && !a && !p.two && !p.sym) miss.add('m');
+  if (/шероховат|сдвину|трени/.test(lo) && !p.press) miss.add('fr');
+  given.push(gG(Q)); return {p, given, miss};
+ },
+ targets:[[/вес/, 'P'], [/(какова|каков\S*|чему равна|определите|найдите)\s+(\S+\s+){0,2}масс|какой массы/, 'm'], [/какая сила|(какова|чему равна|определите|найдите)\s+(\S+\s+){0,2}(модуль\s+)?сил/, 'F'], [/ускорени/, 'a'], [/масс/, 'm'], [/сил/, 'F']],
+ defT:p => p.lift ? 'P' : 'a',
+ hint:'Второй закон Ньютона: F = m·a, где F — равнодействующая всех сил. В лифте вес P = m(g ± a).',
+ T:{
+  a:{s:'a', u:'м/с²', dim:'acc', d:'ускорение', uses:[], f:(p, g) => nwS(p, g).a, wrong:(p, g) => { const k = nwS(p, g); return [[k.F1 != null ? (k.F1 + k.F2) / k.m : NaN, 'Перпендикулярные силы складываются как векторы: F = √(F₁² + F₂²)']]; }},
+  F:{s:'F', u:'Н', dim:'F', d:'сила', uses:[], f:(p, g) => nwS(p, g).F}, m:{s:'m', u:'кг', dim:'m', d:'масса', uses:[], f:(p, g) => nwS(p, g).m},
+  P:{s:'P', u:'Н', dim:'F', d:'вес тела', uses:[], f:(p, g) => nwS(p, g).P, wrong:(p, g) => { const k = nwS(p, g); return [[k.m * g, 'В лифте с ускорением вес не равен mg'], [k.m * (g - p.lift * k.a), 'Проверьте направление ускорения: при разгоне вверх вес больше mg']]; }},
+ },
+ scene(p, key, g){
+  if (p.lift){ const up = p.lift > 0;
+   return {title:'Вес тела в лифте', T:2.6, axes:[], items:[{t:'line', pts:[[2, 0], [8, 0], [8, 7], [2, 7], [2, 0]], w:3}, {t:'line', pts:[[5, 7], [5, 10]]}, {t:'pt', id:'L', x:5, y:3.5}, {t:'box', id:'b', x:5, y:0.7, w:1.6, h:1.4, c:'metal', label:'m'}],
+    motions:[{id:'b', t:[0, 2.4], type:'kin', v:[0, 0], a:[0, 0.5]}],
+    vectors:[V0({on:'b', k:'F', s:'mg', angle:-90, len:1.6, d:'Сила тяжести'}), V0({on:'b', off:[0.4, 0.7], k:'F', s:'N', angle:90, len:up ? 2.1 : 1.1, d:'Сила реакции пола; вес по модулю равен N'}), V0({on:'b', off:[-1.4, 0], k:'a', s:'a', angle:up ? 90 : -90, len:0.9, d:'Ускорение лифта'})],
+    notes:['Вес — сила, с которой тело давит на пол лифта: P = N', up ? 'Ускорение вверх: N − mg = ma, вес больше mg' : 'Ускорение вниз: mg − N = ma, вес меньше mg', 'Направление скорости не важно — важно направление ускорения']}; }
+  const two = p.k.F1 != null;
+  return {title:'Второй закон Ньютона', T:2.6, axes:[], items:[{t:'ground', x1:-1, x2:13, y:0}, {t:'box', id:'b', x:2, y:0.6, w:1.6, h:1.2, c:'blue', label:'m'}],
+   motions:[{id:'b', t:[0, 2.4], type:'kin', v:[0, 0], a:[1.6, 0]}],
+   vectors:two ? [V0({on:'b', k:'F', s:'F_1', angle:0, len:1.5, d:'Первая сила'}), V0({on:'b', k:'F', s:'F_2', angle:90, len:2, d:'Вторая сила, перпендикулярна первой'}), V0({on:'b', k:'F', s:'F', angle:53, len:2.5, d:'Равнодействующая F = √(F₁² + F₂²)'})] : [V0({on:'b', off:[0.8, 0], k:'F', s:'F', angle:0, len:1.8, d:'Равнодействующая сила'}), V0({on:'b', off:[0, 0.9], k:'a', s:'a', angle:0, len:1.2, d:'Ускорение — сонаправлено с равнодействующей'}), V0({on:'b', off:[0, 1.5], k:'v', s:'v', live:'v', len:1.6, d:'Скорость растёт'})],
+   notes:['Ускорение направлено так же, как равнодействующая сила', 'a = F/m: чем больше масса, тем меньше ускорение', two ? 'Перпендикулярные силы складываются по правилу параллелограмма' : 'Сила постоянна — скорость растёт равномерно']};
+ }});
+
+/* ---------- harmonic oscillations: equation, amplitude, phase times ---------- */
+function hmS(p){ const r = {T:p.T, A:p.A}; if (r.T == null && p.nu) r.T = 1 / p.nu; if (r.T == null && p.w) r.T = 2 * Math.PI / p.w; if (r.T != null) { r.nu = 1 / r.T; r.w = 2 * Math.PI / r.T; if (p.want) r.tph = p.want === p.start ? r.T / 2 : r.T / 4; } return r; }
+def({id:'harmonic', name:'Гармонические колебания',
+ seeds:['Смещение груза пружинного маятника меняется по закону x = A sin(2πt/T), где период T = 1 с. Через какое минимальное время кинетическая энергия маятника достигнет минимального значения?',
+  'Колебательное движение тела задано уравнением x = a sin(bt + π/2), где a = 5 см, b = 3 с⁻¹. Чему равна амплитуда колебаний? Скорость тела меняется по закону v = 0,03 sin 2πt.',
+  'Частота гармонических колебаний груза на пружине 4 Гц. В некоторый момент кинетическая энергия груза достигает максимума. Через какое минимальное время она достигнет минимума?'],
+ read(Q){
+  const lo = Q.lo, p = {}, given = [], miss = new Set();
+  const T = take(Q, 'time', /период\S*\s*(т\s*=|t\s*=|равен|составляет)?\s*$|т\s*=\s*$|t\s*=\s*$/i, {strict:true}); if (T){ p.T = T.si; given.push(gq('T', T, 'период')); }
+  const nu = take(Q, 'nu', null); if (nu){ p.nu = nu.si; given.push(gq('ν', nu, 'частота')); }
+  const wm = lo.match(/(синус|косинус|sin|cos)\s*\(?\s*\(?\s*(\d+(?:[.,]\d+)?)?\s*(пи|π)\s*\)?\s*t/); if (wm && !p.T && !p.nu){ p.w = (wm[2] ? parseFloat(wm[2].replace(',', '.')) : 1) * Math.PI; given.push({s:'ω', v:(wm[2] || '') + 'π рад/с', d:'циклическая частота из уравнения'}); }
+  const om = Q.qs.find(q => !q.used && /ω\s*=\s*$|b\s*=\s*$/.test(q.ctx.slice(-6))); if (om && !p.w){ om.used = true; p.w = om.val; }
+  const am = lo.match(/(x|v)\s*=\s*([\d.,·\s^()\-]+?)\s*(синус|косинус|sin|cos)/); if (am){ const q = scan(prep(am[2]))[0]; if (q){ p.A = q.si; given.push({s:am[1] === 'v' ? 'v_max' : 'A', v:q.str, d:'амплитуда из уравнения'}); } }
+  if (p.A == null){ const a = Q.qs.find(q => !q.used && /\s(a|а)\s*=\s*$/.test(q.ctx.slice(-5))); if (a){ a.used = true; p.A = a.si; given.push(gq('A', a, 'амплитуда')); } }
+  p.start = /косинус|cos/.test(lo) && !/кинетическ\S*\s+(энерги\S*\s+)?(\S+\s+)?достига\S*\s+максим/.test(lo) ? 'ext' : 'eq';
+  if (/потенциальн\S*\s+энерги\S*\s+(\S+\s+){0,2}был\S*\s+максимальн|кинетическ\S*\s+энерги\S*\s+(\S+\s+){0,2}был\S*\s+минимальн/.test(lo)) p.start = 'ext';
+  const qm = Q.qmain || Q.question, ek = /кинетическ/.test(qm), ep = /потенциальн/.test(qm), mx = /максим/.test(qm), mn = /миним/.test(qm), back = /исходн|вернется|снова/.test(qm);
+  p.want = back ? p.start : (ek && mn) || (ep && mx) ? 'ext' : (ek && mx) || (ep && mn) ? 'eq' : null;
+  if (!/колеба|маятник|гармоническ|синус|косинус/.test(lo)) miss.add('osc');
+  return {p, given, miss};
+ },
+ targets:[[/через какое|спустя какое|какое минимальное время|за какое минимальное/, 'tph'], [/амплитуд/, 'A'], [/период/, 'T'], [/циклическ/, 'w'], [/частот/, 'nu']],
+ defT:p => p.want ? 'tph' : 'A',
+ hint:'За период тело проходит положение равновесия дважды. От положения равновесия до крайней точки — четверть периода, T/4.',
+ T:{
+  tph:{s:'t', u:'с', dim:'time', d:'время', uses:[], f:p => hmS(p).tph, wrong:p => { const r = hmS(p); return [[r.T, 'За целый период система возвращается в то же состояние; здесь нужна его часть'], [r.T / 2 === r.tph ? r.T / 4 : r.T / 2, 'Нарисуйте график x(t): где кинетическая энергия максимальна, а где минимальна?']]; }},
+  A:{s:'A', u:'м', dim:'len', d:'амплитуда', uses:[], f:p => p.A}, T:{s:'T', u:'с', dim:'time', d:'период', uses:[], f:p => hmS(p).T}, nu:{s:'ν', u:'Гц', dim:'nu', d:'частота', uses:[], f:p => hmS(p).nu}, w:{s:'ω', u:'рад/с', dim:'omega', d:'циклическая частота', uses:[], f:p => hmS(p).w},
+ },
+ scene(p){
+  const cosine = p.start === 'ext', pts = []; for (let i = 0; i <= 40; i++){ const u = i / 40, y = cosine ? Math.cos(2 * Math.PI * u * 1.05) : Math.sin(2 * Math.PI * u * 1.05); pts.push([u * 1.0, 0.5 + 0.42 * y]); }
+  const w = 2 * Math.PI / 2.4;
+  return {title:'Гармонические колебания', T:4.8, axes:[],
+   items:[{t:'ground', x1:0.4, x2:12, y:0}, {t:'poly', pts:[[0, 0], [0.4, 0], [0.4, 2.6], [0, 2.6]], hatch:true}, {t:'line', pts:[[6.6, -0.3], [6.6, 2.4]], dash:true, label:'x = 0'}, {t:'spring', a:[0.4, 0.65], b:'b:left', n:10}, {t:'box', id:'b', x:cosine ? 8.6 : 6.6, y:0.65, w:1.4, h:1.3, c:'metal', label:'m'},
+    {t:'plot', box:[0, 3.6, 12, 8.4], xl:'t', yl:'x', curves:[{pts, arrow:false}], marks:[{u:0.25, v:0.5 + 0.42 * (cosine ? 0 : 1), s:'T/4'}, {u:0.5, v:0.5 + 0.42 * (cosine ? -1 : 0), s:'T/2'}]}],
+   motions:[cosine ? {id:'b', t:[0, 4.8], type:'osc', A:[2, 0], w, ph:0} : {id:'b', t:[0, 4.8], type:'osc', A:[2, 0], w}],
+   vectors:[V0({on:'b', off:[0, 0.9], k:'v', s:'v', live:'v', len:1.6, d:'Скорость — максимальна в положении равновесия'})],
+   notes:['В положении равновесия скорость и кинетическая энергия максимальны', 'В крайних точках скорость равна нулю, а потенциальная энергия максимальна', 'От равновесия до крайней точки — четверть периода T/4']};
+ }});
+
+/* ---------- classifier: naive Bayes, learns from corrections ---------- */
 const STOP = new Set('и в во на с со к ко по от до из за о об а но же ли не что как это его ее их при для под над без то также который которая которое которые этого этой был была было были будет если или чтобы найдите найти определите какой какая какую каково ответ дайте выразите'.split(' '));
 function toks(text){
   const s = prep(text), out = new Set();
@@ -680,8 +1511,8 @@ function classify(Q){
     const c = model.cnt[T.id] || {}, tot = model.tot[T.id] || 0;
     let lp = 0; for (const t of ts) lp += Math.log(((c[t] || 0) + 0.3) / (tot + 0.3 * V));
     Q.qs.forEach(q => q.used = false);
-    let miss = 0; try { miss = T.read(Q).miss.size; } catch { miss = 9; }
-    res.push({id:T.id, s:lp - 1.5 * miss});
+    let miss = 0, strong = false; try { const r = T.read(Q); miss = r.miss.size; strong = !!(r.p && r.p.strong); } catch { miss = 9; }
+    res.push({id:T.id, s:lp - 1.5 * miss + (strong ? 9 : 0)});
   }
   const mx = Math.max(...res.map(r => r.s)), z = res.reduce((s, r) => s + Math.exp((r.s - mx) / 2), 0);
   res.forEach(r => r.p = Math.exp((r.s - mx) / 2) / z);
@@ -691,16 +1522,18 @@ function analyze(text, force){
   const Q = parseQ(text), ranking = classify(Q), id = force || ranking[0].id, T = TYPES.find(t => t.id === id);
   Q.qs.forEach(q => q.used = false);
   const r = T.read(Q);
-  let key = null; for (const [re, k] of T.targets) if (re.test(Q.question) && T.T[k]){ key = k; break; }
+  let key = null; for (const q of [Q.qmain, Q.question]){ for (const [re, k] of T.targets) if (re.test(q) && T.T[k]){ key = k; break; } if (key) break; }
   key ||= T.defT(r.p);
   r.p._q = Q.question;
-  return {Q, T, ranking, p:r.p, given:r.given, miss:r.miss, key, conf:(ranking.find(x => x.id === id) || {}).p || 0};
+  const t0 = T.T[key], tt = t0.dynamic ? Object.assign({}, t0, t0.dynamic(r.p)) : t0;
+  return {Q, T, ranking, p:r.p, given:r.given, miss:r.miss, key, tt, conf:(ranking.find(x => x.id === id) || {}).p || 0};
 }
 
 
+/* ---------- answer check: the correct answer never leaves this function ---------- */
 const NAMES = {al:'угол', v0:'начальная скорость', h0:'высота', m:'масса', m1:'масса первого тела', m2:'масса второго тела', L:'путь', F:'сила тяги', l:'длина нити', k:'жёсткость пружины', A:'амплитуда', B:'индукция поля', v:'скорость', q:'заряд', r:'расстояние', E:'ЭДС', R:'сопротивление', Ff:'фокусное расстояние', d:'расстояние до предмета', h:'высота предмета', v1:'скорость первого тела'};
 const showU = u => supS(String(u || '').replace('м/с^2', 'м/с²'));
-const usesOf = an => { const t = an.T.T[an.key]; return (typeof t.uses === 'function' ? t.uses(an.p) : t.uses || []).filter(k => an.miss.has(k)); };
+const usesOf = an => { const t = an.tt || an.T.T[an.key]; return (typeof t.uses === 'function' ? t.uses(an.p) : t.uses || []).filter(k => an.miss.has(k)); };
 const unitF = u => { const U = unitBy(u || ''); return U && U.f != null ? U.f : 1; };
 function toSI(str, t, Q){
   const q = scan(prep(str))[0]; if (!q) return null;
@@ -709,7 +1542,7 @@ function toSI(str, t, Q){
   return {x:q.val * f, tol:q.tolRaw * f, neg:q.val < 0};
 }
 function judge(an, ansText, keyText){
-  const t = an.T.T[an.key], miss = usesOf(an);
+  const t = an.tt || an.T.T[an.key], miss = usesOf(an);
   if (miss.length) return {v:'unclear', c:'В условии не нашёл: ' + miss.map(k => NAMES[k] || k).join(', ') + '. Без этого проверить не могу.'};
   const s = toSI(ansText, t, an.Q);
   if (!s) return {v:'unclear', c:'Не вижу числа в ответе.'};
@@ -733,6 +1566,7 @@ function judge(an, ansText, keyText){
   return {v:'wrong', c:an.T.hint, hint:true};
 }
 
+/* ---------- famous experiments: drawing + history ---------- */
 const EXPS = [], exp = o => (EXPS.push(o), o);
 const rng = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const TX = (x, y, s, when) => when ? {t:'text', x, y, s, when} : {t:'text', x, y, s};
@@ -1101,6 +1935,7 @@ exp({id:'frankhertz', sec:4, name:'Опыт Франка — Герца', full:'
    if (hit) motions.push({id, t:[t0 + 0.6, t0 + 2], type:'track', pts:[[a[0] - 0.25, a[1]], [a[0] + 0.5, a[1] + 0.15]]}); }
   return {T:4.4, axes:[], items, motions, vectors:[]}; }});
 
+/* ---------- recognizing an experiment: weighted keyword match, learns from corrections ---------- */
 const ENDS = ['ами', 'ями', 'ого', 'его', 'ому', 'ему', 'ыми', 'ими', 'ой', 'ей', 'ий', 'ый', 'ая', 'яя', 'ое', 'ее', 'ом', 'ем', 'ам', 'ям', 'ах', 'ях', 'ов', 'ев', 'ую', 'юю', 'а', 'я', 'у', 'ю', 'е', 'и', 'ы', 'о', 'ь', 'й'];
 const EXSTOP = new Set('опыт опыты эксперимент установк покаж нарисуй расскаж объясн котор кто что как зачем для был была было были провел провели сделал сделали это этот эта этого физик физика учен'.split(' '));
 const stem = w => { for (const e of ENDS) if (w.length - e.length >= 3 && w.endsWith(e)) { w = w.slice(0, -e.length); break; } return w.slice(0, 6); };

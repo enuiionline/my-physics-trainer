@@ -147,7 +147,7 @@ svg .sign{font:600 17px "Golos Text",sans-serif;fill:var(--draw);stroke:none}
 .vec line{stroke:var(--c);stroke-linecap:round}
 .vec .hd{fill:var(--c)}
 .vec text{fill:var(--c)}
-.k-F{--c:var(--cF)}.k-v{--c:var(--cV)}.k-a{--c:var(--cA)}.k-o{--c:var(--cO)}
+.k-F{--c:var(--cF)}.k-p{--c:var(--cO)}.k-v{--c:var(--cV)}.k-a{--c:var(--cA)}.k-o{--c:var(--cO)}
 .comp line{stroke-dasharray:5 4;opacity:.85}
 .comp .hd{opacity:.85}
 .guide{stroke:var(--c);stroke-width:1;stroke-dasharray:1 4;opacity:.8}
