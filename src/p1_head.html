@@ -73,7 +73,7 @@ h3{font-size:17px;font-weight:600}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:11px;border:1px solid var(--line-2);
   background:var(--panel);padding:11px 18px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s;min-height:44px}
 .btn:hover{border-color:var(--blue);color:var(--blue-ink)}
-a.btn{text-decoration:none}
+a.btn{text-decoration:none;color:var(--ink)}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px rgba(31,91,216,.25)}
@@ -542,6 +542,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .chp-pens{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2)}
 .chp-pens span{display:inline-flex;align-items:center;gap:6px}
 .chp-pens i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.rc-chs{display:flex;flex-wrap:wrap;gap:6px 16px}
 .rc-ch{align-self:flex-start;font-size:13.5px;font-weight:500;color:var(--blue-ink);text-decoration:none;border-bottom:1px dashed var(--blue-mid)}
 .rc-ch:hover{border-bottom-style:solid}
 .rcard.flash{border-color:var(--blue);box-shadow:0 0 0 4px rgba(31,91,216,.18);transition:box-shadow .3s,border-color .3s}

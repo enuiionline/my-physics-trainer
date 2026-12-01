@@ -79,7 +79,7 @@ h3{font-size:17px;font-weight:600}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:11px;border:1px solid var(--line-2);
   background:var(--panel);padding:11px 18px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .1s,box-shadow .15s;min-height:44px}
 .btn:hover{border-color:var(--blue);color:var(--blue-ink)}
-a.btn{text-decoration:none}
+a.btn{text-decoration:none;color:var(--ink)}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 6px 16px rgba(31,91,216,.25)}
@@ -537,6 +537,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .chp-pens{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2)}
 .chp-pens span{display:inline-flex;align-items:center;gap:6px}
 .chp-pens i{width:16px;height:3px;border-radius:2px;display:inline-block}
+.rc-chs{display:flex;flex-wrap:wrap;gap:6px 16px}
 .rc-ch{align-self:flex-start;font-size:13.5px;font-weight:500;color:var(--blue-ink);text-decoration:none;border-bottom:1px dashed var(--blue-mid)}
 .rc-ch:hover{border-bottom-style:solid}
 .rcard.flash{border-color:var(--blue);box-shadow:0 0 0 4px rgba(31,91,216,.18);transition:box-shadow .3s,border-color .3s}
@@ -3029,10 +3030,45 @@ const CH_TYPES = [
   ["lens", "Тонкая линза", 12, ["Формула тонкой линзы", "Увеличение линзы через расстояния", "Увеличение линзы через размеры", "Оптическая сила линзы"]],
 ];
 
+const CH_EXPS = [
+  ["galileo", "Опыт Галилея", ["Перемещение при равноускоренном движении", "Скорость при равноускоренном движении", "Связь скоростей, ускорения и перемещения"]],
+  ["cavendish", "Опыт Кавендиша", ["Закон всемирного тяготения", "Ускорение свободного падения на высоте h"]],
+  ["torricelli", "Опыт Торричелли", ["Давление в покоящейся жидкости"]],
+  ["magdeburg", "Магдебургские полушария", ["Давление"]],
+  ["brown", "Броуновское движение", ["Связь средней кинетической энергии молекул и температуры", "Количество вещества через число молекул"]],
+  ["stern", "Опыт Штерна", ["Средняя кинетическая энергия молекулы через скорость", "Связь средней кинетической энергии молекул и температуры", "Связь линейной и угловой скорости"]],
+  ["joule", "Опыт Джоуля", ["Потенциальная энергия тела в поле тяжести", "Количество теплоты при нагревании"]],
+  ["coulomb", "Опыт Кулона", ["Закон Кулона", "Коэффициент пропорциональности в законе Кулона"]],
+  ["oersted", "Опыт Эрстеда", []],
+  ["ampere", "Опыт Ампера", ["Сила Ампера"]],
+  ["faraday", "Опыт Фарадея", ["Закон электромагнитной индукции Фарадея", "Магнитный поток"]],
+  ["millikan", "Опыт Милликена — Иоффе", ["Напряжённость электрического поля", "Связь напряжения и напряжённости однородного поля"]],
+  ["tolman", "Опыт Толмена — Стюарта", []],
+  ["hertz", "Опыты Герца", ["Длина электромагнитной волны", "Формула Томсона"]],
+  ["thomson", "Опыт Томсона", ["Сила Лоренца", "Радиус окружности заряженной частицы в магнитном поле"]],
+  ["newton", "Опыт Ньютона", ["Закон преломления света", "Абсолютный показатель преломления"]],
+  ["young", "Опыт Юнга", ["Условие интерференционного максимума", "Условие интерференционного минимума"]],
+  ["michelson", "Опыт Майкельсона — Морли", []],
+  ["lebedev", "Опыт Лебедева", ["Импульс фотона через длину волны", "Импульс фотона через энергию"]],
+  ["stoletov", "Опыты Столетова", ["Уравнение Эйнштейна для фотоэффекта", "Красная граница фотоэффекта", "Запирающее напряжение"]],
+  ["rutherford", "Опыт Резерфорда", ["Закон Кулона"]],
+  ["becquerel", "Открытие радиоактивности", ["Закон радиоактивного распада", "Закон радиоактивного распада для массы"]],
+  ["radiation", "Излучение радия в магнитном поле", ["Сила Лоренца", "Радиус окружности заряженной частицы в магнитном поле"]],
+  ["proton", "Открытие протона", ["Массовое число ядра"]],
+  ["chadwick", "Опыт Чедвика", ["Массовое число ядра", "Закон сохранения импульса для двух тел"]],
+  ["frankhertz", "Опыт Франка — Герца", ["Постулат Бора о частотах", "Работа электрического поля"]],
+];
+
 const CH_BY_FORMULA = {};
 CH_TYPES.forEach(([typeId, typeName, , names]) => names.forEach(name => {
   const f = FORMULAS.find(x => x.name === name);
   if (f && !CH_BY_FORMULA[f.id]) CH_BY_FORMULA[f.id] = { type: typeId, name: typeName };
+}));
+
+const CH_EXP_BY_FORMULA = {};
+CH_EXPS.forEach(([expId, expName, names]) => names.forEach(name => {
+  const f = FORMULAS.find(x => x.name === name);
+  if (f && !CH_EXP_BY_FORMULA[f.id]) CH_EXP_BY_FORMULA[f.id] = { id: expId, name: expName };
 }));
 
 const ESC = { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" };
@@ -3626,9 +3662,9 @@ function viewChPromo(){
     <div class="chp-txt">
       <span class="eyebrow">Новое · Чертёжник</span>
       <h2>Нарисует задачу и проверит ответ</h2>
-      <p class="muted">Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ — не показывая решения. ${CH_TYPES.length} типов задач: броски, наклонная плоскость, блоки, удары, маятники, магнитное поле, цепи, линзы. Рядом — формулы к задаче из этого тренажёра.</p>
+      <p class="muted">Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ — не показывая решения. ${CH_TYPES.length} типов задач: броски, наклонная плоскость, блоки, удары, маятники, магнитное поле, цепи, линзы. А во вкладке «Опыт» — ${CH_EXPS.length} знаменитых опытов, от Галилея до Чедвика: рисунок, история и вопросы для самопроверки. Рядом — формулы из этого тренажёра.</p>
       <div class="chp-pens"><span><i style="background:#d1263b"></i>силы</span><span><i style="background:#1f5bd8"></i>скорости</span><span><i style="background:#0e7f57"></i>ускорения</span></div>
-      <div class="hero-cta"><a class="btn primary" href="chertezhnik/index.html">Открыть Чертёжник →</a></div>
+      <div class="hero-cta"><a class="btn primary" href="chertezhnik/index.html">Открыть Чертёжник →</a><a class="btn" href="chertezhnik/index.html#x-galileo">Знаменитые опыты</a></div>
     </div>
   </section>`;
 }
@@ -4078,7 +4114,7 @@ function refCard(f){
       <button class="rc-cover" data-act="reveal" data-id="${f.id}">Вспомните формулу и нажмите, чтобы проверить</button>
     </div>
     <div class="rc-leg">${legendHTML(f)}</div>
-    ${CH_BY_FORMULA[f.id] ? `<a class="rc-ch" href="chertezhnik/index.html#${CH_BY_FORMULA[f.id].type}">Задача с чертежом: ${esc(CH_BY_FORMULA[f.id].name)} →</a>` : ""}
+    ${chLinks(f)}
     <details class="rc-more"><summary>Как выразить величины · ${ok.length}</summary>
       <ul class="rc-list rc-der">${ok.map(t => `<li>${M(t)}</li>`).join("")}</ul>
     </details>
@@ -4225,6 +4261,11 @@ document.addEventListener("input", e => {
   if (e.target.id === "refSearch"){ S.ref.q = e.target.value; applyRefFilter(); }
 });
 
+function chLinks(f){
+  const t = CH_BY_FORMULA[f.id], x = CH_EXP_BY_FORMULA[f.id];
+  if (!t && !x) return "";
+  return `<div class="rc-chs">${t ? `<a class="rc-ch" href="chertezhnik/index.html#${t.type}">Задача с чертежом: ${esc(t.name)} →</a>` : ""}${x ? `<a class="rc-ch" href="chertezhnik/index.html#x-${x.id}">${esc(x.name)} →</a>` : ""}</div>`;
+}
 function clearHash(){ try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
 function showRefCard(id){
   ensureRef();

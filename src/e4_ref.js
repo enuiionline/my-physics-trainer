@@ -27,7 +27,7 @@ function refCard(f){
       <button class="rc-cover" data-act="reveal" data-id="${f.id}">Вспомните формулу и нажмите, чтобы проверить</button>
     </div>
     <div class="rc-leg">${legendHTML(f)}</div>
-    ${CH_BY_FORMULA[f.id] ? `<a class="rc-ch" href="chertezhnik/index.html#${CH_BY_FORMULA[f.id].type}">Задача с чертежом: ${esc(CH_BY_FORMULA[f.id].name)} →</a>` : ""}
+    ${chLinks(f)}
     <details class="rc-more"><summary>Как выразить величины · ${ok.length}</summary>
       <ul class="rc-list rc-der">${ok.map(t => `<li>${M(t)}</li>`).join("")}</ul>
     </details>
@@ -176,6 +176,12 @@ document.addEventListener("input", e => {
 
 /* ===================== Переходы по адресу (из Чертёжника) =====================
    #ref — справочник, #f74 — формула в справочнике, #train-f13-f17 — тест на сборку из этих формул */
+/* ссылки из карточки справочника в Чертёжник: задача, где нужна формула, и опыт, к которому она относится */
+function chLinks(f){
+  const t = CH_BY_FORMULA[f.id], x = CH_EXP_BY_FORMULA[f.id];
+  if (!t && !x) return "";
+  return `<div class="rc-chs">${t ? `<a class="rc-ch" href="chertezhnik/index.html#${t.type}">Задача с чертежом: ${esc(t.name)} →</a>` : ""}${x ? `<a class="rc-ch" href="chertezhnik/index.html#x-${x.id}">${esc(x.name)} →</a>` : ""}</div>`;
+}
 function clearHash(){ try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
 function showRefCard(id){
   ensureRef();

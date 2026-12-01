@@ -105,9 +105,9 @@ function viewChPromo(){
     <div class="chp-txt">
       <span class="eyebrow">Новое · Чертёжник</span>
       <h2>Нарисует задачу и проверит ответ</h2>
-      <p class="muted">Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ — не показывая решения. ${CH_TYPES.length} типов задач: броски, наклонная плоскость, блоки, удары, маятники, магнитное поле, цепи, линзы. Рядом — формулы к задаче из этого тренажёра.</p>
+      <p class="muted">Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ — не показывая решения. ${CH_TYPES.length} типов задач: броски, наклонная плоскость, блоки, удары, маятники, магнитное поле, цепи, линзы. А во вкладке «Опыт» — ${CH_EXPS.length} знаменитых опытов, от Галилея до Чедвика: рисунок, история и вопросы для самопроверки. Рядом — формулы из этого тренажёра.</p>
       <div class="chp-pens"><span><i style="background:#d1263b"></i>силы</span><span><i style="background:#1f5bd8"></i>скорости</span><span><i style="background:#0e7f57"></i>ускорения</span></div>
-      <div class="hero-cta"><a class="btn primary" href="chertezhnik/index.html">Открыть Чертёжник →</a></div>
+      <div class="hero-cta"><a class="btn primary" href="chertezhnik/index.html">Открыть Чертёжник →</a><a class="btn" href="chertezhnik/index.html#x-galileo">Знаменитые опыты</a></div>
     </div>
   </section>`;
 }

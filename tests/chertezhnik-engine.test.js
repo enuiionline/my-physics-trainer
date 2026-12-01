@@ -41,4 +41,18 @@ for (const [i, ans, exp] of checks){
   if (r.v !== exp){ fail++; console.log('FAIL judge', JSON.stringify(ans), 'ожидалось', exp, 'получено', r.v, r.c); }
 }
 console.log(fail ? `Ошибок: ${fail}` : `Все проверки пройдены (задач: ${cases.length}, ответов: ${checks.length})`);
-process.exit(fail ? 1 : 0);
+
+const ex = [
+ ['опыт Резерфорда', 'rutherford'], ['рассеяние альфа-частиц на золотой фольге', 'rutherford'], ['Опыт Эрстеда', 'oersted'], ['стрелка компаса возле провода с током', 'oersted'],
+ ['опыт с двумя щелями', 'young'], ['Кто открыл нейтрон?', 'chadwick'], ['опыт Герца', 'hertz'], ['опыт Франка и Герца', 'frankhertz'], ['магнит вдвигают в катушку, гальванометр', 'faraday'],
+ ['Торричелли', 'torricelli'], ['давление света', 'lebedev'], ['броуновское движение', 'brown'], ['как измерили скорость молекул', 'stern'], ['открытие электрона', 'thomson'],
+ ['опыт Милликена', 'millikan'], ['открытие протона', 'proton'], ['магдебургские полушария', 'magdeburg'], ['призма разложила белый свет', 'newton'], ['опыт Джоуля', 'joule'],
+ ['альфа бета гамма лучи в магнитном поле', 'radiation'], ['фотоэффект Столетов', 'stoletov'], ['кто открыл радиоактивность', 'becquerel'], ['Кавендиш', 'cavendish'], ['опыт Кулона', 'coulomb'],
+ ['опыт Ампера', 'ampere'], ['Толмен и Стюарт', 'tolman'], ['Майкельсон', 'michelson'], ['Галилей Пизанская башня', 'galileo'],
+];
+let xf = 0;
+for (const [q, id] of ex){ const r = E.route(q, 'task'), top = E.matchExp(q)[0].id; if (r.mode !== 'exp' || top !== id){ xf++; console.log('FAIL опыт', JSON.stringify(q), '→', r.mode, top, 'ожидался', id); } }
+for (const e of E.EXPS){ const sc = e.scene(); if (!Array.isArray(sc.items) || !e.who || !e.result){ xf++; console.log('FAIL сцена/описание', e.id); } }
+if (E.route('Камень брошен под углом 30° к горизонту со скоростью 10 м/с. Найдите дальность.', 'exp').mode !== 'task'){ xf++; console.log('FAIL: задача ушла в опыты'); }
+console.log(xf ? `Ошибок в опытах: ${xf}` : `Опыты: распознано ${ex.length} запросов, ${E.EXPS.length} сцен в порядке`);
+process.exit(fail || xf ? 1 : 0);

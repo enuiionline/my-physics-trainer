@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Чертёжник · Тренажёр формул</title>
-<meta name="description" content="Чертёжник: рисует задачу ЕГЭ по физике с векторами и проекциями и проверяет ответ, не показывая решения. Часть «Тренажёра формул».">
+<meta name="description" content="Чертёжник: рисует задачи ЕГЭ по физике и знаменитые опыты, раскладывает векторы и проверяет ответ, не показывая решения. Часть «Тренажёра формул».">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,9 +31,9 @@
 <section class="band ch-hero">
   <div class="wrap">
     <div>
-      <span class="eyebrow">Чертёжник · 12 типов задач</span>
+      <span class="eyebrow">Чертёжник · задачи и опыты</span>
       <h1>Нарисуй задачу — реши сам</h1>
-      <p>Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ. Само решение он не покажет — это ваша часть.</p>
+      <p>Вставьте условие задачи ЕГЭ: Чертёжник построит чертёж с силами, скоростями и проекциями, а после решения проверит ваш ответ. Само решение он не покажет — это ваша часть. Во вкладке «Опыт» — знаменитые опыты: рисунок, кто и зачем их ставил и вопросы для самопроверки.</p>
       <div class="ch-pills"><span><i></i>Работает прямо в браузере</span><span><i></i>Без регистрации и без лимитов</span><span><i></i>Учится на ваших исправлениях</span></div>
     </div>
     <div class="pens" aria-label="Цвета на чертеже">
@@ -47,7 +47,7 @@
 <main class="band">
   <div class="wrap app">
     <section class="stage card" aria-label="Рисунок">
-      <div class="stage-h"><h2 id="scTitle">Рисунок</h2><div class="tgs" id="tgs"></div></div>
+      <div class="stage-h"><div><h2 id="scTitle">Рисунок</h2><p class="sub" id="scSub" hidden></p></div><div class="tgs" id="tgs"></div></div>
       <div class="fig paper" id="fig"><svg id="svg" role="img" aria-label="Рисунок к задаче"></svg></div>
       <div class="player" id="player">
         <button class="play" id="playBtn" type="button" aria-label="Запустить"></button>
@@ -62,7 +62,8 @@
 
     <aside class="side">
       <section class="card">
-        <label class="cap" for="prob">Условие задачи</label>
+        <div class="tabs" role="tablist" aria-label="Что рисуем"><button type="button" role="tab" id="tabTask" aria-selected="true">Задача</button><button type="button" role="tab" id="tabExp" aria-selected="false">Опыт</button></div>
+        <label class="cap" for="prob" id="probCap">Условие задачи</label>
         <textarea id="prob" placeholder="Вставьте условие задачи"></textarea>
         <div class="row"><button class="btn" id="drawBtn" type="button">Нарисовать</button></div>
         <div class="status" id="status" role="status"></div>
@@ -71,17 +72,16 @@
           <div class="warn" id="recogMiss"></div>
           <details id="recogFix"><summary>Не тот тип задачи? Выберите верный — я запомню</summary><div class="chips" id="typeChips"></div></details>
         </div>
-        <div class="chips-h">Примеры — по одному на каждый тип, который я знаю</div>
-        <div class="chips" id="examples"></div>
+        <div id="examples"></div>
         <div id="recentWrap" hidden><div class="chips-h">Недавние</div><div class="chips" id="recent"></div></div>
       </section>
 
-      <section class="card" aria-labelledby="gh">
+      <section class="card" id="givenCard" aria-labelledby="gh">
         <h3 id="gh">Дано</h3>
         <div id="given"></div>
       </section>
 
-      <section class="card" aria-labelledby="ch">
+      <section class="card" id="checkCard" aria-labelledby="ch">
         <h3 id="ch">Проверить ответ</h3>
         <form id="checkForm">
           <label class="cap" for="ans" style="font-weight:400;color:var(--mute);font-size:14px">Число с единицами, как в бланке ЕГЭ</label>
@@ -103,11 +103,29 @@
       </section>
     </aside>
 
-    <section class="vecs card" aria-labelledby="vh">
-      <div class="vt-h"><h3 id="vh" style="margin:0">Векторы на рисунке</h3><button class="tg" id="projBtn" type="button" aria-pressed="false" style="--c:var(--btn)"><i></i>Показать проекции</button></div>
-      <div class="scroll"><table class="vt"><thead><tr><th>Вектор</th><th>Что это</th><th id="thx">Проекция на x</th><th id="thy">Проекция на y</th></tr></thead><tbody id="vbody"></tbody></table></div>
-      <p class="axd" id="axd"></p>
-    </section>
+    <div class="lower" id="lower">
+      <section class="card" id="aboutCard" hidden aria-labelledby="abh">
+        <h3 id="abh">Об опыте</h3>
+        <dl class="about">
+          <dt>Кто и когда</dt><dd id="abWho"></dd>
+          <dt>Зачем</dt><dd id="abWhy"></dd>
+          <dt>Как устроен</dt><dd id="abHow"></dd>
+          <dt>Что получили</dt><dd id="abRes"></dd>
+          <dt>Почему это важно</dt><dd id="abMean"></dd>
+        </dl>
+      </section>
+
+      <section class="card" id="quizCard" hidden aria-labelledby="qh">
+        <h3 id="qh">Проверь себя</h3>
+        <div id="quiz"></div>
+      </section>
+
+      <section class="vecs card" id="vecCard" aria-labelledby="vh">
+        <div class="vt-h"><h3 id="vh" style="margin:0">Векторы на рисунке</h3><button class="tg" id="projBtn" type="button" aria-pressed="false" style="--c:var(--btn)"><i></i>Показать проекции</button></div>
+        <div class="scroll"><table class="vt"><thead><tr><th>Вектор</th><th>Что это</th><th id="thx">Проекция на x</th><th id="thy">Проекция на y</th></tr></thead><tbody id="vbody"></tbody></table></div>
+        <p class="axd" id="axd"></p>
+      </section>
+    </div>
   </div>
 </main>
 
@@ -118,11 +136,11 @@
     <div class="mem-g">
       <div class="card">
         <h3>Выученные примеры</h3>
-        <p class="hint">Когда вы поправляете тип задачи, Чертёжник запоминает пример и дальше сам узнаёт похожие условия.</p>
+        <p class="hint">Когда вы поправляете тип задачи или название опыта, Чертёжник запоминает пример и дальше сам узнаёт похожие формулировки.</p>
         <ul class="ml" id="exList"></ul>
         <form id="teachForm">
-          <textarea id="teachText" placeholder="Вставьте условие задачи, которую я распознал неверно" style="min-height:96px"></textarea>
-          <div class="row"><select id="teachType" aria-label="Тип задачи"></select><button class="btn ghost">Научить</button></div>
+          <textarea id="teachText" placeholder="Условие задачи или описание опыта, которые я распознал неверно" style="min-height:96px"></textarea>
+          <div class="row"><select id="teachType" aria-label="Тип задачи или опыт"></select><button class="btn ghost">Научить</button></div>
         </form>
       </div>
       <div class="card">
